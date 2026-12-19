@@ -63,12 +63,9 @@ class _AppLockScreenState extends State<AppLockScreen> {
     });
 
     try {
-      final useBiometricOnly =
-          _isBiometricAvailable && AppLockService().isBiometricsEnabled;
-
       final authenticated = await _auth.authenticate(
         localizedReason: 'Bitte entsperren Sie die Lager-App',
-        biometricOnly: useBiometricOnly,
+        biometricOnly: false, // PIN-Fallback immer erlauben
         sensitiveTransaction: false,
         persistAcrossBackgrounding: true,
       );
