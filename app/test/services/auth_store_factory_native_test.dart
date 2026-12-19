@@ -70,4 +70,3 @@ void main() {
     expect((await SharedPreferences.getInstance()).getString('pb_auth'), isNull);
   });
 }
-
