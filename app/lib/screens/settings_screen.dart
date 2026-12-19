@@ -39,6 +39,7 @@ class SettingsScreen extends ConsumerStatefulWidget {
 
 class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   final _formKey = GlobalKey<FormState>();
+  bool? _isBiometricAvailable;
   SettingsController get _controller => ref.read(settingsControllerProvider);
 
   @override
@@ -47,6 +48,23 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     // Hält den autoDispose-Provider bis zum dispose() des Screens am Leben.
     ref.listenManual(settingsControllerProvider, (_, __) {});
     _initController();
+    _checkBiometricAvailability();
+  }
+
+  Future<void> _checkBiometricAvailability() async {
+    if (kIsWeb) return;
+    try {
+      final auth = LocalAuthentication();
+      final canCheck = await auth.canCheckBiometrics;
+      final isSupported = await auth.isDeviceSupported();
+      if (mounted) {
+        setState(() => _isBiometricAvailable = canCheck || isSupported);
+      }
+    } on LocalAuthException {
+      if (mounted) {
+        setState(() => _isBiometricAvailable = false);
+      }
+    }
   }
 
   Future<void> _initController() async {
@@ -818,9 +836,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             const SizedBox(height: AppConfig.spacingMedium),
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
-              title: const Text('App-Lock aktivieren'),
+              title: const Text('App-Sperre verwenden'),
               subtitle: const Text(
-                'App beim Start und nach Inaktivität automatisch sperren',
+                'Beim Zurückkehren nach der gewählten Zeit sperren',
               ),
               secondary: Icon(
                 Icons.lock_outline,
@@ -836,8 +854,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   SnackBar(
                     content: Text(
                       value
-                          ? '🔒 App-Lock aktiviert'
-                          : '🔓 App-Lock deaktiviert',
+                          ? '🔒 App-Sperre aktiviert'
+                          : '🔓 App-Sperre deaktiviert',
                     ),
                     action: SnackBarAction(
                       label: 'Rückgängig',
@@ -849,116 +867,156 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 );
               },
             ),
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: const Text('Biometrie verwenden'),
-              subtitle: const Text(
-                'Fingerabdruck / Gesichtserkennung zum Entsperren',
-              ),
-              secondary: Icon(
-                Icons.fingerprint,
-                color: colorScheme.onSurfaceVariant,
-              ),
-              value: _controller.appLockBiometricsEnabled,
-              onChanged: (value) async {
-                if (value) {
-                  final auth = LocalAuthentication();
-                  try {
-                    final canCheck = await auth.canCheckBiometrics;
-                    final isSupported = await auth.isDeviceSupported();
-                    if (!canCheck && !isSupported) {
-                      if (!mounted) return;
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(
-                          content: Text(
-                            '❌ Biometrie auf diesem Gerät nicht '
-                            'verfügbar oder nicht eingerichtet.',
-                          ),
-                        ),
-                      );
-                      return;
-                    }
-                    final authenticated = await auth.authenticate(
-                      localizedReason: 'Biometrie-Test: Bitte bestätigen '
-                          'Sie Ihre Identität',
-                      biometricOnly: true,
-                      sensitiveTransaction: false,
-                      persistAcrossBackgrounding: false,
-                    );
-                    if (!authenticated) {
-                      if (!mounted) return;
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(
-                          content: Text(
-                            '⚠️ Biometrie-Test nicht bestanden. '
-                            'Einstellung wurde nicht aktiviert.',
-                          ),
-                        ),
-                      );
-                      return;
-                    }
-                  } on LocalAuthException catch (e) {
-                    if (!mounted) return;
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(
-                        content: Text(
-                          '❌ Biometrie nicht verfügbar: '
-                          '${e.description ?? e.code.name}',
-                        ),
-                      ),
-                    );
-                    return;
-                  }
-                }
-
-                await _controller.setAppLockBiometricsEnabled(value);
-                if (!mounted) return;
-                if (value) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                      content: Text('✅ Biometrie erfolgreich aktiviert'),
-                    ),
-                  );
-                }
-              },
-            ),
             if (_controller.appLockEnabled) ...[
               const SizedBox(height: AppConfig.spacingSmall),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Biometrie verwenden'),
+                subtitle: Text(
+                  switch (_isBiometricAvailable) {
+                    false =>
+                      'Auf diesem Gerät nicht verfügbar oder nicht eingerichtet',
+                    true =>
+                      'Fingerabdruck / Gesichtserkennung; Geräte-PIN bleibt verfügbar',
+                    null => 'Verfügbarkeit wird geprüft',
+                  },
+                ),
+                secondary: Icon(
+                  Icons.fingerprint,
+                  color: _isBiometricAvailable == false
+                      ? colorScheme.onSurfaceVariant.withValues(alpha: 0.55)
+                      : colorScheme.onSurfaceVariant,
+                ),
+                value: _controller.appLockBiometricsEnabled,
+                onChanged: _isBiometricAvailable != true
+                    ? null
+                    : (value) async {
+                        if (value) {
+                          final auth = LocalAuthentication();
+                          try {
+                            await _checkBiometricAvailability();
+                            if (_isBiometricAvailable != true) {
+                              if (!mounted) return;
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                const SnackBar(
+                                  content: Text(
+                                    'Biometrie auf diesem Gerät nicht '
+                                    'verfügbar oder nicht eingerichtet.',
+                                  ),
+                                ),
+                              );
+                              return;
+                            }
+                            final authenticated = await auth.authenticate(
+                              localizedReason:
+                                  'Biometrie-Test: Bitte bestätigen Sie Ihre Identität',
+                              biometricOnly: true,
+                              sensitiveTransaction: false,
+                              persistAcrossBackgrounding: false,
+                            );
+                            if (!authenticated) {
+                              if (!mounted) return;
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                const SnackBar(
+                                  content: Text(
+                                    'Biometrie-Test nicht bestanden. '
+                                    'Die Einstellung wurde nicht geändert.',
+                                  ),
+                                ),
+                              );
+                              return;
+                            }
+                          } on LocalAuthException catch (e) {
+                            if (!mounted) return;
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: Text(
+                                  'Biometrie nicht verfügbar: '
+                                  '${e.description ?? e.code.name}',
+                                ),
+                              ),
+                            );
+                            return;
+                          }
+                        }
+
+                        await _controller
+                            .setAppLockBiometricsEnabled(value);
+                        if (!mounted) return;
+                        if (value) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content:
+                                  Text('Biometrie erfolgreich aktiviert'),
+                            ),
+                          );
+                        }
+                      },
+              ),
+              const SizedBox(height: AppConfig.spacingMedium),
               Text(
-                'Sperrzeit: ${_controller.appLockTimeoutMinutes} Minuten',
-                style: textTheme.bodyMedium,
+                'Bei Rückkehr sperren',
+                style: textTheme.bodyMedium?.copyWith(
+                  fontWeight: FontWeight.w600,
+                ),
               ),
-              Slider(
-                value: _controller.appLockTimeoutMinutes.toDouble(),
-                min: 1,
-                max: 30,
-                divisions: 29,
-                label: '${_controller.appLockTimeoutMinutes} min',
-                onChanged: (value) {
-                  _controller.setAppLockTimeoutPreview(value.round());
-                },
-                onChangeEnd: (value) async {
-                  final minutes = value.round();
-                  final previousMinutes = _controller.appLockTimeoutMinutes;
-                  await _controller.setAppLockTimeoutMinutes(minutes);
-                  if (!mounted) return;
-                  ScaffoldMessenger.of(context).clearSnackBars();
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      content: Text(
-                        '⏱️ Sperrzeit auf $minutes Minuten gesetzt',
-                      ),
-                      action: SnackBarAction(
-                        label: 'Rückgängig',
-                        onPressed: () async {
-                          await _controller
-                              .setAppLockTimeoutMinutes(previousMinutes);
-                        },
-                      ),
+              const SizedBox(height: AppConfig.spacingSmall),
+              Wrap(
+                spacing: AppConfig.spacingSmall,
+                runSpacing: AppConfig.spacingSmall,
+                children: [
+                  for (final option in const [
+                    (0, 'Sofort'),
+                    (1, '1 Min'),
+                    (5, '5 Min'),
+                    (15, '15 Min'),
+                    (30, '30 Min'),
+                  ])
+                    ChoiceChip(
+                      label: Text(option.$2),
+                      selected:
+                          _controller.appLockTimeoutMinutes == option.$1,
+                      onSelected: (selected) async {
+                        if (!selected) return;
+                        await _controller
+                            .setAppLockTimeoutMinutes(option.$1);
+                      },
                     ),
-                  );
-                },
+                  ChoiceChip(
+                    label: const Text('Benutzerdefiniert'),
+                    selected: !const {0, 1, 5, 15, 30}.contains(
+                      _controller.appLockTimeoutMinutes,
+                    ),
+                    onSelected: (selected) async {
+                      if (!selected) return;
+                      if (const {0, 1, 5, 15, 30}.contains(
+                        _controller.appLockTimeoutMinutes,
+                      )) {
+                        await _controller.setAppLockTimeoutMinutes(10);
+                      }
+                    },
+                  ),
+                ],
               ),
+              if (!const {0, 1, 5, 15, 30}.contains(
+                _controller.appLockTimeoutMinutes,
+              )) ...[
+                const SizedBox(height: AppConfig.spacingSmall),
+                Slider(
+                  value: _controller.appLockTimeoutMinutes.toDouble(),
+                  min: 1,
+                  max: 30,
+                  divisions: 29,
+                  label: '${_controller.appLockTimeoutMinutes} min',
+                  onChanged: (value) {
+                    _controller.setAppLockTimeoutPreview(value.round());
+                  },
+                  onChangeEnd: (value) async {
+                    await _controller
+                        .setAppLockTimeoutMinutes(value.round());
+                  },
+                ),
+              ],
             ],
           ],
         ),

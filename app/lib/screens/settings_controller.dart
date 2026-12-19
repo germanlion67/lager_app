@@ -86,8 +86,10 @@ class SettingsController extends ChangeNotifier {
         await _appLockService.init();
         appLockEnabled = _appLockService.isEnabled;
         appLockBiometricsEnabled = _appLockService.isBiometricsEnabled;
+        final timeoutMinutes =
+            (_appLockService.timeoutSeconds / 60).round();
         appLockTimeoutMinutes =
-            (_appLockService.timeoutSeconds / 60).round().clamp(1, 30);
+            timeoutMinutes == 0 ? 0 : timeoutMinutes.clamp(1, 30);
       }
 
       _initialUrl = pocketBaseUrlController.text.trim();
@@ -284,13 +286,13 @@ class SettingsController extends ChangeNotifier {
 
   Future<void> setAppLockTimeoutMinutes(int minutes) async {
     if (kIsWeb) return;
-    appLockTimeoutMinutes = minutes.clamp(1, 30);
+    appLockTimeoutMinutes = minutes == 0 ? 0 : minutes.clamp(1, 30);
     notifyListeners();
     await _appLockService.setTimeoutSeconds(appLockTimeoutMinutes * 60);
   }
 
   void setAppLockTimeoutPreview(int minutes) {
-    appLockTimeoutMinutes = minutes.clamp(1, 30);
+    appLockTimeoutMinutes = minutes == 0 ? 0 : minutes.clamp(1, 30);
     notifyListeners();
   }
 

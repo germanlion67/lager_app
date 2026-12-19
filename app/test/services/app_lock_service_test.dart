@@ -121,6 +121,25 @@ void main() {
       );
 
       test(
+        'setTimeoutSeconds(0) unterstützt sofortiges Sperren',
+        () async {
+          SharedPreferences.setMockInitialValues({});
+
+          final service = AppLockService.testable();
+
+          await service.setEnabled(true);
+          await service.setTimeoutSeconds(0);
+          service.onAppPaused();
+
+          expect(service.timeoutSeconds, 0);
+          expect(service.onAppResumed(), isTrue);
+
+          final prefs = await SharedPreferences.getInstance();
+          expect(prefs.getInt(AppLockService.prefKeyTimeout), 0);
+        },
+      );
+
+      test(
         'setBiometricsEnabled() aktualisiert State und speichert Wert',
         () async {
           SharedPreferences.setMockInitialValues({});
