@@ -421,8 +421,8 @@ class PocketBaseService implements SyncPocketBaseService {
   /// PocketBase-Tokens laufen nach einer konfigurierbaren Zeit ab.
   ///
   /// Gibt `true` zurück wenn der User weiterhin eingeloggt ist.
-  /// Gibt `false` zurück und räumt den authStore auf, wenn der
-  /// Token abgelaufen oder ungültig ist.
+  /// Bei vorübergehenden Verbindungsfehlern bleibt ein lokal gültiger
+  /// Token erhalten. Ein vom Server abgelehnter Token wird gelöscht.
   Future<bool> refreshAuthToken() async {
     final c = _client;
     if (c == null) {
@@ -442,14 +442,29 @@ class PocketBaseService implements SyncPocketBaseService {
       await c.collection('users').authRefresh();
       _logger.i('✅ Auth-Token erfolgreich erneuert.');
       return c.authStore.isValid;
-    } catch (e, stack) {
+    } on ClientException catch (e, stack) {
+      if (e.statusCode == 401 || e.statusCode == 403) {
+        _logger.w(
+          '⚠️ Token vom Server abgelehnt — User wird ausgeloggt.',
+          error: e,
+          stackTrace: stack,
+        );
+        c.authStore.clear();
+        return false;
+      }
       _logger.w(
-        '⚠️ Token-Refresh fehlgeschlagen — User wird ausgeloggt.',
+        '⚠️ Token-Refresh vorübergehend fehlgeschlagen.',
         error: e,
         stackTrace: stack,
       );
-      c.authStore.clear();
-      return false;
+      return c.authStore.isValid;
+    } catch (e, stack) {
+      _logger.w(
+        '⚠️ Token-Refresh vorübergehend fehlgeschlagen.',
+        error: e,
+        stackTrace: stack,
+      );
+      return c.authStore.isValid;
     }
   }
 

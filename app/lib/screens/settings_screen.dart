@@ -820,7 +820,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               contentPadding: EdgeInsets.zero,
               title: const Text('App-Lock aktivieren'),
               subtitle: const Text(
-                'App nach Inaktivität automatisch sperren',
+                'App beim Start und nach Inaktivität automatisch sperren',
               ),
               secondary: Icon(
                 Icons.lock_outline,

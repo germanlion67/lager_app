@@ -14,6 +14,7 @@
 
 import 'dart:async';
 
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pocketbase/pocketbase.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -72,6 +73,7 @@ class _HealthCheckCapturingService extends PocketBaseService {
 class _FakeAuthRecordService extends RecordService {
   bool authWithPasswordShouldSucceed;
   bool authRefreshShouldSucceed;
+  int authRefreshFailureStatus = 401;
   bool requestPasswordResetShouldSucceed;
 
   /// Referenz auf den übergeordneten PocketBase-Client.
@@ -141,7 +143,7 @@ class _FakeAuthRecordService extends RecordService {
     if (!authRefreshShouldSucceed) {
       throw ClientException(
         url: Uri.parse('http://fake/api/collections/users/auth-refresh'),
-        statusCode: 401,
+        statusCode: authRefreshFailureStatus,
         response: {'message': 'Token expired.'},
         originalError: 'token expired',
         isAbort: false,
@@ -261,6 +263,7 @@ Future<void> _resetAll() async {
 void main() {
   setUp(() async {
     await _resetAll();
+    FlutterSecureStorage.setMockInitialValues({});
   });
 
   tearDown(() {
@@ -854,6 +857,21 @@ void main() {
         expect(result, isTrue);
       },
     );
+
+    test('Netzwerk- und Serverfehler erhalten einen gültigen Token', () async {
+      for (final status in [0, 500]) {
+        final fakePb = _FakePocketBaseForAuth(
+          authRefreshShouldSucceed: false,
+        );
+        fakePb.fakeRecordService.authRefreshFailureStatus = status;
+        PocketBaseService.overrideForTesting(fakePb);
+        final svc = PocketBaseService();
+        await svc.login('test@example.com', 'password');
+
+        expect(await svc.refreshAuthToken(), isTrue);
+        expect(svc.isAuthenticated, isTrue);
+      }
+    });
   });
 
   // =========================================================================
