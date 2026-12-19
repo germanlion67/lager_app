@@ -356,6 +356,7 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
     if (mounted) {
       setState(() {
         _isLoggedIn = loggedIn;
+        _isAppLocked = loggedIn && !kIsWeb && AppLockService().isEnabled;
         _isCheckingAuth = false;
       });
     }
