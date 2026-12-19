@@ -43,7 +43,7 @@ class SettingsController extends ChangeNotifier {
   bool? pbConnectionOk;
 
   bool appLockEnabled = false;
-  bool appLockBiometricsEnabled = true;
+  bool appLockBiometricsEnabled = false;
   int appLockTimeoutMinutes = 5;
 
   bool hasUnsavedChanges = false;

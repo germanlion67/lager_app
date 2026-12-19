@@ -51,7 +51,7 @@ class AppLockService {
   DateTime? _pausedAt;
   bool _enabled = false;
   int _timeoutSeconds = defaultTimeoutSeconds;
-  bool _biometricsEnabled = true;
+  bool _biometricsEnabled = false;
   bool _initialized = false;
 
   // ── Getter ────────────────────────────────────────────────────────────────
@@ -65,7 +65,7 @@ class AppLockService {
     final prefs = await _prefsProvider();
     _enabled = prefs.getBool(prefKeyEnabled) ?? false;
     _timeoutSeconds = prefs.getInt(prefKeyTimeout) ?? defaultTimeoutSeconds;
-    _biometricsEnabled = prefs.getBool(prefKeyBiometrics) ?? true;
+    _biometricsEnabled = prefs.getBool(prefKeyBiometrics) ?? false;
     _initialized = true;
   }
 

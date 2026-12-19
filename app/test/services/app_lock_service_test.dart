@@ -27,7 +27,7 @@ void main() {
           service.timeoutSeconds,
           AppLockService.defaultTimeoutSeconds,
         );
-        expect(service.isBiometricsEnabled, isTrue);
+        expect(service.isBiometricsEnabled, isFalse);
       });
 
       test('lädt persistierte Werte korrekt', () async {
