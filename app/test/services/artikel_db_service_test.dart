@@ -249,6 +249,17 @@ void main() {
         expect(alle.length, equals(3));
       });
 
+      test('limit null lädt alle Artikel und berücksichtigt offset', () async {
+        for (var i = 0; i < 5; i++) {
+          await service.insertArtikel(_makeArtikel(name: 'Artikel $i'));
+        }
+        expect((await service.getAlleArtikel(limit: null)).length, 5);
+        expect(
+          (await service.getAlleArtikel(limit: null, offset: 2)).length,
+          3,
+        );
+      });
+
       test('respektiert offset-Parameter (Pagination)', () async {
         for (var i = 0; i < 5; i++) {
           await service.insertArtikel(_makeArtikel(name: 'Artikel $i'));
