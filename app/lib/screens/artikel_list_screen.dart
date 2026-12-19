@@ -63,11 +63,6 @@ class _ArtikelListScreenState extends State<ArtikelListScreen> {
   bool _isLoading = true;
   bool? _pbConnected;
 
-  final ScrollController _scrollController = ScrollController();
-  bool _isLoadingMore = false;
-  bool _hasMore = true;
-  int _currentOffset = 0;
-
   Timer? _debounceTimer;
   List<Artikel> _suchErgebnisse = [];
   bool _isSuche = false;
@@ -104,8 +99,6 @@ class _ArtikelListScreenState extends State<ArtikelListScreen> {
     super.initState();
     _db = ArtikelDbService();
     _pbService = PocketBaseService();
-    _scrollController.addListener(_onScroll);
-
     if (widget.initialArtikel != null) {
       _artikelListe = List<Artikel>.from(widget.initialArtikel!);
       _isLoading = false;
@@ -141,7 +134,6 @@ class _ArtikelListScreenState extends State<ArtikelListScreen> {
   void dispose() {
     _syncSubscription?.cancel();
     _debounceTimer?.cancel();
-    _scrollController.dispose();
     super.dispose();
   }
 
@@ -178,8 +170,6 @@ class _ArtikelListScreenState extends State<ArtikelListScreen> {
     if (!mounted) return;
     setState(() {
       _isLoading = true;
-      _currentOffset = 0;
-      _hasMore = true;
       _artikelListe = [];
       _suchErgebnisse = [];
       _isSuche = false;
@@ -192,15 +182,8 @@ class _ArtikelListScreenState extends State<ArtikelListScreen> {
             .getFullList(sort: '-created');
         _artikelListe =
             records.map((r) => Artikel.fromPocketBase(r.data, r.id)).toList();
-        _hasMore = false;
       } else {
-        final seite = await _db.getAlleArtikel(
-          limit: AppConfig.paginationPageSize,
-          offset: 0,
-        );
-        _artikelListe = seite;
-        _currentOffset = seite.length;
-        _hasMore = seite.length >= AppConfig.paginationPageSize;
+        _artikelListe = await _db.getAlleArtikel(limit: null);
       }
     } catch (e, st) {
       _logger.e('Fehler beim Laden:', error: e, stackTrace: st);
@@ -225,7 +208,6 @@ class _ArtikelListScreenState extends State<ArtikelListScreen> {
           }
         }
         setState(() => _isLoading = false);
-        _pruefeNachladen();
       }
     }
   }
@@ -234,52 +216,6 @@ class _ArtikelListScreenState extends State<ArtikelListScreen> {
     if (_isSyncRunning) return;
     _showSnackBar('🔄 Synchronisierung gestartet…');
     await widget.syncStatusProvider?.runOnce();
-  }
-
-  void _onScroll() {
-    if (!_scrollController.hasClients) return;
-    if (_isLoadingMore || !_hasMore) return;
-    if (_scrollController.position.pixels >=
-        _scrollController.position.maxScrollExtent - 200) {
-      _ladeNaechsteSeite();
-    }
-  }
-
-  Future<void> _ladeNaechsteSeite() async {
-    if (_isLoadingMore || !_hasMore || _suchbegriff.isNotEmpty) return;
-    setState(() => _isLoadingMore = true);
-    try {
-      final seite = await _db.getAlleArtikel(
-        limit: AppConfig.paginationPageSize,
-        offset: _currentOffset,
-      );
-      setState(() {
-        // Neue Listeninstanz, sonst greift der identical()-Cache in
-        // _gefilterteArtikel() und die nachgeladenen Artikel erscheinen nicht.
-        _artikelListe = [..._artikelListe, ...seite];
-        _currentOffset += seite.length;
-        _hasMore = seite.length >= AppConfig.paginationPageSize;
-        _aktualisiereFilterOhneSetState();
-      });
-    } catch (e, st) {
-      _logger.e('Fehler beim Nachladen:', error: e, stackTrace: st);
-    } finally {
-      if (mounted) {
-        setState(() => _isLoadingMore = false);
-        _pruefeNachladen();
-      }
-    }
-  }
-
-  /// Füllt die Liste nach, wenn sie den Viewport nicht ausfüllt
-  /// (kein Scrollen möglich → `_onScroll` würde nie feuern).
-  void _pruefeNachladen() {
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || !_scrollController.hasClients) return;
-      if (_scrollController.position.maxScrollExtent <= 0) {
-        _ladeNaechsteSeite();
-      }
-    });
   }
 
   void _onSuchbegriffChanged(String value) {
@@ -324,7 +260,7 @@ class _ArtikelListScreenState extends State<ArtikelListScreen> {
       results =
           records.map((r) => Artikel.fromPocketBase(r.data, r.id)).toList();
     } else {
-      results = await _db.searchArtikel(query);
+      results = await _db.searchArtikel(query, limit: null);
     }
 
     // Veraltete Antwort verwerfen (Nutzer hat inzwischen weitergetippt).
@@ -332,7 +268,6 @@ class _ArtikelListScreenState extends State<ArtikelListScreen> {
     setState(() {
       _suchErgebnisse = results;
       _isSuche = false;
-      _hasMore = false;
     });
   }
 
@@ -639,16 +574,9 @@ class _ArtikelListScreenState extends State<ArtikelListScreen> {
                           ),
                         )
                       : ListView.builder(
-                          controller: _scrollController,
                           physics: const AlwaysScrollableScrollPhysics(),
-                          itemCount: gefiltert.length +
-                              (_isLoadingMore ? 1 : 0),
+                          itemCount: gefiltert.length,
                           itemBuilder: (context, index) {
-                            if (index == gefiltert.length) {
-                              return const Center(
-                                child: CircularProgressIndicator(),
-                              );
-                            }
                             final artikel = gefiltert[index];
                             return _ArtikelTile(
                               artikel: artikel,

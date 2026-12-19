@@ -272,6 +272,80 @@ void main() {
       expect(find.text('Hammer'), findsOneWidget);
     });
 
+    testWidgets('Alle lokalen Artikel sind in Liste, Filter und Suche verfügbar',
+        (tester) async {
+      final db = await ArtikelDbService().database;
+      final batch = db.batch();
+      for (var i = 1; i <= 1045; i++) {
+        batch.insert('artikel', {
+          'name': 'Artikel $i',
+          'artikelnummer': i,
+          'menge': 1,
+          'ort': i == 1 ? 'Altes Lager' : 'Neues Lager',
+          'fach': '',
+          'beschreibung': '',
+          'bildPfad': '',
+          'erstelltAm': '2025-01-15T00:00:00.000Z',
+          'aktualisiertAm': '2025-01-15T00:00:00.000Z',
+          'uuid': 'artikel-$i',
+        });
+      }
+      batch.insert('artikel', {
+        'name': 'Gelöschter Artikel',
+        'uuid': 'deleted',
+        'deleted': 1,
+      });
+      await tester.runAsync(() => batch.commit(noResult: true));
+
+      await tester.pumpWidget(
+        ProviderScope(
+          child: MaterialApp(
+            home: ArtikelListScreen(syncStatusProvider: NoOpNextcloudService()),
+          ),
+        ),
+      );
+      await tester.runAsync(() async {
+        for (var i = 0; i < 100 && find.byType(ListView).evaluate().isEmpty; i++) {
+          await Future<void>.delayed(const Duration(milliseconds: 20));
+          await tester.pump();
+        }
+      });
+      expect(
+        tester.widget<ListView>(find.byType(ListView))
+            .childrenDelegate.estimatedChildCount,
+        1045,
+      );
+
+      await tester.tap(find.byKey(const Key('locationFilterDropdown')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Altes Lager').last);
+      await tester.pumpAndSettle();
+      expect(find.text('Artikel 1'), findsOneWidget);
+      expect(
+        tester.widget<ListView>(find.byType(ListView))
+            .childrenDelegate.estimatedChildCount,
+        1,
+      );
+
+      await tester.tap(find.byTooltip('Ort-Filter zurücksetzen'));
+      await tester.enterText(
+        find.byKey(const Key('articleSearchField')),
+        'Artikel',
+      );
+      await tester.pump(const Duration(milliseconds: 250));
+      await tester.runAsync(() async {
+        for (var i = 0; i < 100 && find.byType(ListView).evaluate().isEmpty; i++) {
+          await Future<void>.delayed(const Duration(milliseconds: 20));
+          await tester.pump();
+        }
+      });
+      expect(
+        tester.widget<ListView>(find.byType(ListView))
+            .childrenDelegate.estimatedChildCount,
+        1045,
+      );
+    });
+
     testWidgets('Leere Liste zeigt Hinweistext bei leerem Suchbegriff',
         (tester) async {
       await _pumpScreen(tester);

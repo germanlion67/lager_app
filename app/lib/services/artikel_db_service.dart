@@ -316,7 +316,7 @@ static const _createTableSql = '''
 
   @override
   Future<List<Artikel>> getAlleArtikel({
-    int limit = 500,
+    int? limit = 500,
     int offset = 0,
   }) async {
     try {
@@ -326,8 +326,8 @@ static const _createTableSql = '''
         where: 'deleted = ?',
         whereArgs: [0],
         orderBy: 'id DESC',
-        limit: limit,
-        offset: offset,
+        limit: limit ?? (offset > 0 ? -1 : null),
+        offset: offset == 0 ? null : offset,
       );
       _logger.d(
         '✅ ${maps.length} Artikel aus DB abgerufen '
@@ -1176,7 +1176,7 @@ Future<Artikel?> loadRemoteConflictSnapshot(String uuid) async {
 
   Future<List<Artikel>> searchArtikel(
     String query, {
-    int limit = 100,
+    int? limit = 100,
   }) async {
     try {
       final db = await database;
