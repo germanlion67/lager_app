@@ -2,7 +2,7 @@
 
 Alle wichtigen Änderungen am Projekt werden in dieser Datei dokumentiert.
 
-## Nicht veröffentlicht
+## [v1.1.9+105] - Release vorbereitet - 2026-12-20
 
 ### App-Sperre
 
