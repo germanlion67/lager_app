@@ -76,6 +76,7 @@ docker compose logs -f pocketbase
 docker compose logs -f app
 ```
 
+
 Frontend-Container neu bauen
 ```bash
 # Mit Cache
@@ -97,6 +98,17 @@ setzt offene Collection-Rules — praktisch für lokale Entwicklung.
 In Produktion immer `PB_DEV_MODE=0` setzen.
 
 --- 
+
+
+
+### Datenbank zurück setzen
+
+```bash
+docker compose down
+rm -rf server/pb_data
+mkdir -p server/pb_data
+docker compose up -d --build
+```
 
 
 ---
