@@ -1,0 +1,61 @@
+{
+  "inputs": [
+    {
+      "type": "promptString",
+      "id": "sqliteTestDbPath",
+      "description": "Absoluter Pfad zu einer isolierten SQLite-Testdatenbank oder Testkopie (keine aktive PocketBase-Datenbank)"
+    }
+  ],
+  "servers": {
+    "dart-flutter": {
+      "type": "stdio",
+      "command": "dart",
+      "args": ["mcp-server"]
+    },
+    "github": {
+      "type": "http",
+      "url": "https://api.githubcopilot.com/mcp/",
+      "headers": {
+        "X-MCP-Readonly": "true"
+      }
+    },
+    "filesystem": {
+      "type": "stdio",
+      "command": "npx",
+      "args": [
+        "-y",
+        "@modelcontextprotocol/server-filesystem@2.5.0",
+        "--read-only",
+        "--confine-roots",
+        "${workspaceFolder}/docs",
+        "${workspaceFolder}/app/lib",
+        "${workspaceFolder}/app/test",
+        "${workspaceFolder}/server/pb_migrations"
+      ]
+    },
+    "git": {
+      "type": "stdio",
+      "command": "uvx",
+      "args": [
+        "mcp-server-git==2026.12.18",
+        "--repository",
+        "${workspaceFolder}"
+      ]
+    },
+    "sqlite-test": {
+      "type": "stdio",
+      "command": "uvx",
+      "args": [
+        "--from",
+        "mcp-server-sqlite==2025.4.25",
+        "--with",
+        "mcp==1.9.4",
+        "--with",
+        "pydantic==2.11.7",
+        "mcp-server-sqlite",
+        "--db-path",
+        "${input:sqliteTestDbPath}"
+      ]
+    }
+  }
+}
