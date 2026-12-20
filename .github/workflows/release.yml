@@ -33,12 +33,34 @@ jobs:
     runs-on: ubuntu-24.04
     outputs:
       tag_name: ${{ steps.create_tag.outputs.tag_name }}
+      version: ${{ steps.check_version.outputs.version }}
+      build_number: ${{ steps.check_version.outputs.build_number }}
     steps:
       - name: Checkout code
         uses: actions/checkout@v6
         with:
           token: ${{ secrets.GH_PAT }}
           fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+
+      - name: Install release check dependency
+        run: python -m pip install PyYAML==6.0.2
+
+      - name: Test release version checks
+        run: python3 -m unittest discover -s .github/scripts -p 'test_*.py' -v
+
+      - name: Verify release version before creating tag
+        id: check_version
+        env:
+          RELEASE_VERSION: ${{ inputs.version }}
+          SOURCE_REF_TYPE: ${{ github.ref_type }}
+          SOURCE_REF_NAME: ${{ github.ref_name }}
+          POCKETBASE_URL: ${{ inputs.pocketbase_url }}
+        run: python3 .github/scripts/check_release_version.py input app/pubspec.yaml "$RELEASE_VERSION" -
 
       - name: Configure Git
         run: |
@@ -47,10 +69,12 @@ jobs:
 
       - name: Create and push tag
         id: create_tag
+        env:
+          RELEASE_VERSION: ${{ steps.check_version.outputs.version }}
         run: |
-          TAG_NAME="v${{ github.event.inputs.version }}"
+          TAG_NAME="v$RELEASE_VERSION"
           echo "tag_name=$TAG_NAME" >> $GITHUB_OUTPUT
-          git tag -a "$TAG_NAME" -m "Release version ${{ github.event.inputs.version }}"
+          git tag -a "$TAG_NAME" -m "Release version $RELEASE_VERSION"
           git push https://x-access-token:${{ secrets.GH_PAT }}@github.com/germanlion67/lager_app.git "$TAG_NAME"
 
   # ─────────────────────────────────────────────
@@ -113,18 +137,13 @@ jobs:
         working-directory: ./app
         run: flutter pub get
 
-      - name: Prepare build arguments
-        id: build-args
-        run: |
-          ARGS=""
-          URL="${{ github.event.inputs.pocketbase_url }}"
-          if [ -n "$URL" ]; then
-            ARGS="--dart-define=POCKETBASE_URL=$URL"
-            echo "Build mit Default-URL: $URL"
-          else
-            echo "Build ohne Default-URL (Setup-Screen beim ersten Start)"
-          fi
-          echo "args=$ARGS" >> $GITHUB_OUTPUT
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+
+      - name: Install release check dependency
+        run: python -m pip install PyYAML==6.0.2
 
       - name: Decode Android keystore & create key.properties
         working-directory: ./app/android
@@ -140,11 +159,39 @@ jobs:
 
       - name: Build APK
         working-directory: ./app
-        run: flutter build apk --release ${{ steps.build-args.outputs.args }}
+        env:
+          POCKETBASE_URL: ${{ inputs.pocketbase_url }}
+        run: |
+          args=()
+          if [ -n "$POCKETBASE_URL" ]; then args+=("--dart-define=POCKETBASE_URL=$POCKETBASE_URL"); fi
+          flutter build apk --release "${args[@]}"
 
       - name: Build App Bundle
         working-directory: ./app
-        run: flutter build appbundle --release ${{ steps.build-args.outputs.args }}
+        env:
+          POCKETBASE_URL: ${{ inputs.pocketbase_url }}
+        run: |
+          args=()
+          if [ -n "$POCKETBASE_URL" ]; then args+=("--dart-define=POCKETBASE_URL=$POCKETBASE_URL"); fi
+          flutter build appbundle --release "${args[@]}"
+
+      - name: Verify APK and app bundle versions
+        env:
+          RELEASE_VERSION: ${{ needs.create-tag.outputs.version }}
+        run: |
+          set -euo pipefail
+          AAPT=$(find "$ANDROID_HOME/build-tools" -mindepth 2 -maxdepth 2 -name aapt -type f | sort -V | tail -n 1)
+          test -n "$AAPT"
+          "$AAPT" dump badging app/build/app/outputs/flutter-apk/app-release.apk | \
+            python3 .github/scripts/check_release_version.py apk app/pubspec.yaml "$RELEASE_VERSION" -
+
+          curl --fail --location --silent --show-error --retry 3 \
+            https://github.com/google/bundletool/releases/download/1.18.1/bundletool-all-1.18.1.jar \
+            -o "$RUNNER_TEMP/bundletool.jar"
+          echo '675786493983787ffa11550bdb7c0715679a44e1643f3ff980a529e9c822595c  '"$RUNNER_TEMP/bundletool.jar" | sha256sum -c -
+          java -jar "$RUNNER_TEMP/bundletool.jar" dump manifest \
+            --bundle=app/build/app/outputs/bundle/release/app-release.aab | \
+            python3 .github/scripts/check_release_version.py bundle app/pubspec.yaml "$RELEASE_VERSION" -
 
       - name: Upload APK
         uses: actions/upload-artifact@v7
@@ -178,22 +225,33 @@ jobs:
         working-directory: ./app
         run: flutter pub get
 
-      - name: Prepare build arguments
-        id: build-args
-        shell: pwsh
-        run: |
-          $url = "${{ github.event.inputs.pocketbase_url }}"
-          if ($url) {
-            echo "args=--dart-define=POCKETBASE_URL=$url" >> $env:GITHUB_OUTPUT
-            Write-Host "Build mit Default-URL: $url"
-          } else {
-            echo "args=" >> $env:GITHUB_OUTPUT
-            Write-Host "Build ohne Default-URL"
-          }
-
       - name: Build Windows
         working-directory: ./app
-        run: flutter build windows --release ${{ steps.build-args.outputs.args }}
+        shell: pwsh
+        env:
+          POCKETBASE_URL: ${{ inputs.pocketbase_url }}
+        run: |
+          $buildArgs = @()
+          if ($env:POCKETBASE_URL) {
+            $buildArgs += "--dart-define=POCKETBASE_URL=$env:POCKETBASE_URL"
+          }
+          flutter build windows --release @buildArgs
+
+      - name: Verify Windows executable version
+        shell: pwsh
+        env:
+          RELEASE_VERSION: ${{ needs.create-tag.outputs.version }}
+          BUILD_NUMBER: ${{ needs.create-tag.outputs.build_number }}
+        run: |
+          $exe = Get-Item -LiteralPath 'app/build/windows/x64/runner/Release/ev.exe'
+          $info = $exe.VersionInfo
+          $expected = "$env:RELEASE_VERSION.$env:BUILD_NUMBER"
+          $file = "$($info.FileMajorPart).$($info.FileMinorPart).$($info.FileBuildPart).$($info.FilePrivatePart)"
+          $product = "$($info.ProductMajorPart).$($info.ProductMinorPart).$($info.ProductBuildPart).$($info.ProductPrivatePart)"
+          if ($file -ne $expected -or $product -ne $expected) {
+            throw "Windows version mismatch: file=$file product=$product expected=$expected"
+          }
+          Write-Host "Windows file and product versions verified: $expected"
 
       - name: Create Windows Archive
         run: |
@@ -238,22 +296,29 @@ jobs:
         working-directory: ./app
         run: flutter pub get
 
-      - name: Prepare build arguments
-        id: build-args
-        run: |
-          ARGS=""
-          URL="${{ github.event.inputs.pocketbase_url }}"
-          if [ -n "$URL" ]; then
-            ARGS="--dart-define=POCKETBASE_URL=$URL"
-            echo "Build mit Default-URL: $URL"
-          else
-            echo "Build ohne Default-URL"
-          fi
-          echo "args=$ARGS" >> $GITHUB_OUTPUT
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+
+      - name: Install release check dependency
+        run: python -m pip install PyYAML==6.0.2
 
       - name: Build Linux
         working-directory: ./app
-        run: flutter build linux --release ${{ steps.build-args.outputs.args }}
+        env:
+          POCKETBASE_URL: ${{ inputs.pocketbase_url }}
+        run: |
+          args=()
+          if [ -n "$POCKETBASE_URL" ]; then args+=("--dart-define=POCKETBASE_URL=$POCKETBASE_URL"); fi
+          flutter build linux --release "${args[@]}"
+
+      - name: Verify Linux bundle version
+        env:
+          RELEASE_VERSION: ${{ needs.create-tag.outputs.version }}
+        run: |
+          python3 .github/scripts/check_release_version.py linux app/pubspec.yaml "$RELEASE_VERSION" \
+            app/build/linux/x64/release/bundle/data/flutter_assets/version.json
 
       - name: Create Linux Archive
         run: |
@@ -302,11 +367,12 @@ jobs:
 
       - name: Prepare build arguments
         id: build-args
+        env:
+          POCKETBASE_URL: ${{ inputs.pocketbase_url }}
         run: |
-          URL="${{ github.event.inputs.pocketbase_url }}"
-          if [ -n "$URL" ]; then
-            echo "args=POCKETBASE_URL=$URL" >> $GITHUB_OUTPUT
-            echo "Web-Build mit Default-URL: $URL"
+          if [ -n "$POCKETBASE_URL" ]; then
+            printf 'args=POCKETBASE_URL=%s\n' "$POCKETBASE_URL" >> "$GITHUB_OUTPUT"
+            echo "Web-Build mit Default-URL"
           else
             echo "args=" >> $GITHUB_OUTPUT
             echo "Web-Build ohne Default-URL"
@@ -388,12 +454,13 @@ jobs:
 
       - name: Generate Release Notes
         id: release_notes
+        env:
+          VERSION: ${{ needs.create-tag.outputs.version }}
+          TAG_NAME: ${{ needs.create-tag.outputs.tag_name }}
+          POCKETBASE_URL: ${{ inputs.pocketbase_url }}
         run: |
-          VERSION="${{ github.event.inputs.version }}"
-          TAG_NAME="${{ needs.create-tag.outputs.tag_name }}"
-
           URL_INFO=""
-          if [ -n "${{ github.event.inputs.pocketbase_url }}" ]; then
+          if [ -n "$POCKETBASE_URL" ]; then
             URL_INFO="ℹ️ Dieser Build enthält eine vorkonfigurierte Server-URL."
           else
             URL_INFO="ℹ️ Beim ersten Start wird die Server-URL über den Einrichtungs-Screen konfiguriert."

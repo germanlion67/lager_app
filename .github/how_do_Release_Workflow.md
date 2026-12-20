@@ -21,16 +21,59 @@ Dieser Workflow automatisiert den Prozess zur Erstellung einer neuen Version der
 1. Gehe zu **Actions** in GitHub.
 2. Wähle den Workflow **"Release - Build and Deploy"**.
 3. Klicke auf **"Run workflow"**.
-4. Gib die Versionsnummer ein (z. B. `1.3.4`).
+4. Wähle den gewünschten Branch und gib dessen Versionsnummer ein (z. B. `1.3.4`). Ein beliebiger Commit-SHA ist kein Dispatch-Ref; für einen bestimmten Commit zunächst einen Branch darauf setzen.
 5. Klicke auf **"Run workflow"**.
 
+Vor dem Start muss die `version` in `app/pubspec.yaml` dieses Refs beispielsweise
+`1.3.4+104` sein. Eingabe und Tag enthalten nur `1.3.4` beziehungsweise
+`v1.3.4`; die positive Buildnummer kommt aus der Datei. Unterstützt werden nur
+numerische Versionen `MAJOR.MINOR.PATCH+BUILD` ohne führende Nullen und ohne
+Prerelease. Alle vier Komponenten dürfen wegen Windows höchstens 65535 sein.
+Leere, doppelte, mehrdeutige oder abweichende Versionsangaben brechen **vor**
+dem Erstellen und Pushen des Tags ab. Bei Auswahl eines Tag-Refs muss auch dessen
+Name exakt `v` plus der eingegebenen Version sein. Ein Start auf einem bestehenden Tag
+verwendet denselben manuellen Ablauf und versucht weiterhin, einen neuen Tag zu
+erstellen; vorhandene Tags werden nicht wiederverwendet. Der Workflow hat keinen
+automatischen Tag-Push-Trigger.
+
+Optional kann eine PocketBase-URL angegeben werden. Leer- und Steuerzeichen sind nicht
+erlaubt. Die URL wird in die Builds übernommen und ist kein Geheimnis; keine
+Zugangsdaten oder Tokens eintragen. Bei leerer Eingabe bleibt das jeweilige
+Standardverhalten des Builds erhalten.
+
 **Der Workflow führt folgende Schritte aus:**
-1. **Create Version Tag**: Erstellt einen Git-Tag `v1.3.4` und pusht diesen.
+1. **Create Version Tag**: Testet die Versionsprüfung, vergleicht Eingabe und Pubspec und pusht erst danach den Git-Tag `v1.3.4`.
 2. **Run Tests**: Analysiert den Code (`analyze`) und führt Unit-Tests aus.
 3. **Build Android**: Erstellt APK und App Bundle parallel zu den Desktop-Builds.
 4. **Build Windows**: Erstellt die Windows Executable und verpackt sie als ZIP.
 5. **Build Linux**: Erstellt das Linux-Binary-Paket (TAR.GZ).
-6. **Create GitHub Release**: Sammelt alle Artefakte und erstellt ein offizielles Release mit Download-Links.
+6. **Docker**: Baut und pusht die Web- und PocketBase-Images parallel zu den nativen Builds.
+7. **Create GitHub Release**: Sammelt alle Artefakte und erstellt ein offizielles Release mit Download-Links.
+
+### Versionsprüfung der Build-Artefakte
+
+- **Android:** `aapt` liest `versionName` und `versionCode` aus der gebauten APK;
+  Bundletool liest beide Werte aus dem Manifest des gebauten App Bundles. Die
+  gepinnte Bundletool-Datei wird heruntergeladen und per SHA-256 geprüft.
+- **Windows:** Die numerischen Datei- und Produktversionen der gebauten EXE
+  müssen jeweils `MAJOR.MINOR.PATCH.BUILD` entsprechen.
+- **Linux:** Die vom Flutter-Build erzeugte `version.json` im Bundle wird auf
+  Version und Buildnummer geprüft. Das ist keine Prüfung einer eigenständigen
+  Versionsressource im ELF-Binary.
+- **Docker/Web und PocketBase:** Die Image-Tags werden aus dem geprüften Git-Tag
+  abgeleitet; eine Prüfung der Version und Buildnummer im fertigen Image erfolgt
+  derzeit nicht. PocketBase hat zudem eine eigene Backend-Version.
+
+Fehlende, nicht lesbare oder abweichende Metadaten lassen den jeweiligen
+Build-Job vor dem Hochladen scheitern und verhindern das GitHub Release. Der
+Git-Tag wurde dann bereits erstellt; parallel können Docker-Images bereits
+veröffentlicht worden sein. Vor einem erneuten Lauf Tag und gegebenenfalls
+Images gezielt prüfen und das weitere Vorgehen abstimmen. Die Prüfskripte können
+lokal mit `python3 -m unittest discover -s .github/scripts -p 'test_*.py' -v`
+ausgeführt werden; sie benötigen Python und PyYAML (im Workflow `6.0.2`) und
+ersetzen keinen vollständigen Release-Build. Die Pubspec wird als YAML gelesen;
+der Versionswert muss zusätzlich in der einfachen Form `version: ...` stehen.
+Komplexe oder zusammengeführte Schlüssel auf oberster Ebene werden abgelehnt.
 
 ### Build-Artefakte
 

@@ -148,12 +148,13 @@ flutter run --dart-define=PB_DEV_MODE=1  # überspringt Login-Screen
 
 - Paket: `local_auth: ^3.0.1`
 - Service: `AppLockService` (Singleton, SharedPreferences-Persistenz)
-- Screen: `AppLockScreen` — automatischer Biometrie-Start via `addPostFrameCallback`
-- Fallback: Geräte-PIN/Pattern wenn Biometrie nicht verfügbar
+- Screen: `AppLockScreen` — automatischer Start der Geräteauthentifizierung bei aktivierter und eingerichteter Biometrie; manuelle Versuche bleiben möglich
+- Geräteauthentifizierung erlaubt je nach Betriebssystem Biometrie und/oder Geräte-PIN/Pattern; eine ausschließliche PIN-Eingabe wird nicht erzwungen
 - Timeout: Konfigurierbar in Minuten (Slider im Settings-Screen, Standard: 5 Min)
 - Lifecycle: `WidgetsBindingObserver` → `onAppPaused()` / `onAppResumed()`
-- Verfügbarkeitsprüfung: `canCheckBiometrics` + `isDeviceSupported()` vor Aktivierung
-- Probe-Auth: Bei Toggle-Aktivierung wird einmalig `authenticate()` aufgerufen
+- Verfügbarkeitsprüfung: `getAvailableBiometrics()` prüft eingerichtete biometrische Verfahren; die Prüfung wird nach Rückkehr aus den Systemeinstellungen aktualisiert
+- Probe-Auth: Die Aktivierung der App-Sperre erfordert erfolgreiche Geräteauthentifizierung; die Aktivierung der Biometrie eine erfolgreiche biometrische Authentifizierung. Abbruch und Fehler ändern die Einstellung nicht.
+- Die Sperre wird derzeit innerhalb der Home-Route angezeigt; navigatorweite Abschirmung und Persistenzfehler sind in Issue #83 offen. Geräteverhalten muss separat getestet werden.
 - Nur Native: `kIsWeb`-Guard in `main.dart`
 
 ---

@@ -37,32 +37,148 @@ class SettingsScreen extends ConsumerStatefulWidget {
   ConsumerState<SettingsScreen> createState() => _SettingsScreenState();
 }
 
-class _SettingsScreenState extends ConsumerState<SettingsScreen> {
+class _SettingsScreenState extends ConsumerState<SettingsScreen>
+    with WidgetsBindingObserver {
   final _formKey = GlobalKey<FormState>();
+  final _auth = LocalAuthentication();
   bool? _isBiometricAvailable;
+  bool _isChangingAppLock = false;
+  bool _refreshBiometricsAfterChange = false;
+  int _biometricCheckGeneration = 0;
   SettingsController get _controller => ref.read(settingsControllerProvider);
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     // Hält den autoDispose-Provider bis zum dispose() des Screens am Leben.
     ref.listenManual(settingsControllerProvider, (_, __) {});
     _initController();
     _checkBiometricAvailability();
   }
 
-  Future<void> _checkBiometricAvailability() async {
-    if (kIsWeb) return;
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed || kIsWeb) return;
+    if (_isChangingAppLock) {
+      _refreshBiometricsAfterChange = true;
+    } else {
+      _checkBiometricAvailability();
+    }
+  }
+
+  Future<bool> _checkBiometricAvailability() async {
+    if (kIsWeb) return false;
+    final generation = ++_biometricCheckGeneration;
+    var available = false;
     try {
-      final auth = LocalAuthentication();
-      final canCheck = await auth.canCheckBiometrics;
-      final isSupported = await auth.isDeviceSupported();
-      if (mounted) {
-        setState(() => _isBiometricAvailable = canCheck || isSupported);
+      available = (await _auth.getAvailableBiometrics()).isNotEmpty;
+    } catch (e, st) {
+      AppLogService.logger.w(
+        'Biometrie-Verfügbarkeit konnte nicht ermittelt werden',
+        error: e,
+        stackTrace: st,
+      );
+    }
+    if (mounted && generation == _biometricCheckGeneration) {
+      setState(() => _isBiometricAvailable = available);
+    }
+    return available;
+  }
+
+  void _showAppLockMessage(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..clearSnackBars()
+      ..showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  Future<void> _changeAppLock({required bool value, required bool biometric}) async {
+    if (_isChangingAppLock) return;
+    setState(() => _isChangingAppLock = true);
+    try {
+      if (value) {
+        if (biometric) {
+          final available = await _checkBiometricAvailability();
+          if (!mounted) return;
+          if (!available) {
+            _showAppLockMessage(
+              'Biometrie ist nicht verfügbar oder nicht eingerichtet. '
+              'Die Einstellung wurde nicht geändert.',
+            );
+            return;
+          }
+        }
+
+        final authenticated = await _auth.authenticate(
+          localizedReason: biometric
+              ? 'Bitte bestätigen Sie die Biometrie für die App-Sperre'
+              : 'Bitte bestätigen Sie Ihre Identität für die App-Sperre',
+          biometricOnly: biometric,
+          sensitiveTransaction: false,
+          persistAcrossBackgrounding: false,
+        );
+        if (!mounted) return;
+        if (!authenticated) {
+          _showAppLockMessage(
+            'Authentifizierung abgebrochen oder fehlgeschlagen. '
+            'Die Einstellung wurde nicht geändert.',
+          );
+          return;
+        }
       }
-    } on LocalAuthException {
+
+      if (!mounted) return;
+      if (biometric) {
+        await _controller.setAppLockBiometricsEnabled(value);
+      } else {
+        await _controller.setAppLockEnabled(value);
+      }
+      if (!mounted) return;
+      _showAppLockMessage(biometric
+          ? (value ? 'Biometrie aktiviert' : 'Biometrie deaktiviert')
+          : (value ? 'App-Sperre aktiviert' : 'App-Sperre deaktiviert'),);
+    } on LocalAuthException catch (e, st) {
+      AppLogService.logger.w('Authentifizierung fehlgeschlagen',
+          error: e, stackTrace: st,);
+      _showAppLockMessage(
+        'Authentifizierung nicht möglich oder abgebrochen. '
+        'Die Einstellung wurde nicht geändert. Bitte Gerätesperre bzw. '
+        'Biometrie in den Systemeinstellungen prüfen.',
+      );
+    } on PlatformException catch (e, st) {
+      AppLogService.logger.w('Authentifizierung nicht verfügbar',
+          error: e, stackTrace: st,);
+      _showAppLockMessage(
+        'Authentifizierung nicht verfügbar. Die Einstellung wurde nicht geändert.',
+      );
+    } on MissingPluginException catch (e, st) {
+      AppLogService.logger.w('Authentifizierungs-Plugin nicht verfügbar',
+          error: e, stackTrace: st,);
+      _showAppLockMessage(
+        'Authentifizierung auf dieser Plattform nicht verfügbar. '
+        'Die Einstellung wurde nicht geändert.',
+      );
+    } catch (e, st) {
+      AppLogService.logger.e('App-Sperre konnte nicht geändert werden',
+          error: e, stackTrace: st,);
+      _showAppLockMessage(
+        'App-Sperre konnte nicht geändert oder gespeichert werden. '
+        'Bitte Einstellung prüfen.',
+      );
+    } finally {
       if (mounted) {
-        setState(() => _isBiometricAvailable = false);
+        setState(() => _isChangingAppLock = false);
+        if (_refreshBiometricsAfterChange) {
+          _refreshBiometricsAfterChange = false;
+            await _checkBiometricAvailability();
+        }
       }
     }
   }
@@ -845,27 +961,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 color: colorScheme.onSurfaceVariant,
               ),
               value: _controller.appLockEnabled,
-              onChanged: (value) async {
-                final previousValue = _controller.appLockEnabled;
-                await _controller.setAppLockEnabled(value);
-                if (!mounted) return;
-                ScaffoldMessenger.of(context).clearSnackBars();
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(
-                    content: Text(
-                      value
-                          ? '🔒 App-Sperre aktiviert'
-                          : '🔓 App-Sperre deaktiviert',
-                    ),
-                    action: SnackBarAction(
-                      label: 'Rückgängig',
-                      onPressed: () async {
-                        await _controller.setAppLockEnabled(previousValue);
-                      },
-                    ),
-                  ),
-                );
-              },
+              onChanged: _isChangingAppLock
+                  ? null
+                  : (value) => _changeAppLock(value: value, biometric: false),
             ),
             if (_controller.appLockEnabled) ...[
               const SizedBox(height: AppConfig.spacingSmall),
@@ -877,7 +975,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                     false =>
                       'Auf diesem Gerät nicht verfügbar oder nicht eingerichtet',
                     true =>
-                      'Fingerabdruck / Gesichtserkennung; Geräte-PIN bleibt verfügbar',
+                      'Biometrie automatisch anbieten; Geräteauthentifizierung kann ebenfalls Biometrie verwenden',
                     null => 'Verfügbarkeit wird geprüft',
                   },
                 ),
@@ -888,70 +986,11 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                       : colorScheme.onSurfaceVariant,
                 ),
                 value: _controller.appLockBiometricsEnabled,
-                onChanged: _isBiometricAvailable != true
+                onChanged: _isChangingAppLock ||
+                        (!_controller.appLockBiometricsEnabled &&
+                            _isBiometricAvailable != true)
                     ? null
-                    : (value) async {
-                        if (value) {
-                          final auth = LocalAuthentication();
-                          try {
-                            await _checkBiometricAvailability();
-                            if (_isBiometricAvailable != true) {
-                              if (!mounted) return;
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                const SnackBar(
-                                  content: Text(
-                                    'Biometrie auf diesem Gerät nicht '
-                                    'verfügbar oder nicht eingerichtet.',
-                                  ),
-                                ),
-                              );
-                              return;
-                            }
-                            final authenticated = await auth.authenticate(
-                              localizedReason:
-                                  'Biometrie-Test: Bitte bestätigen Sie Ihre Identität',
-                              biometricOnly: true,
-                              sensitiveTransaction: false,
-                              persistAcrossBackgrounding: false,
-                            );
-                            if (!authenticated) {
-                              if (!mounted) return;
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                const SnackBar(
-                                  content: Text(
-                                    'Biometrie-Test nicht bestanden. '
-                                    'Die Einstellung wurde nicht geändert.',
-                                  ),
-                                ),
-                              );
-                              return;
-                            }
-                          } on LocalAuthException catch (e) {
-                            if (!mounted) return;
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(
-                                content: Text(
-                                  'Biometrie nicht verfügbar: '
-                                  '${e.description ?? e.code.name}',
-                                ),
-                              ),
-                            );
-                            return;
-                          }
-                        }
-
-                        await _controller
-                            .setAppLockBiometricsEnabled(value);
-                        if (!mounted) return;
-                        if (value) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(
-                              content:
-                                  Text('Biometrie erfolgreich aktiviert'),
-                            ),
-                          );
-                        }
-                      },
+                    : (value) => _changeAppLock(value: value, biometric: true),
               ),
               const SizedBox(height: AppConfig.spacingMedium),
               Text(
