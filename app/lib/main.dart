@@ -31,11 +31,12 @@ import 'config/app_theme.dart';
 import 'config/app_images.dart';
 import 'models/artikel_model.dart';
 import 'screens/artikel_list_screen.dart';
-import 'screens/conflict_resolution_screen.dart' deferred as conflict_lib; // P-009.4
-import 'services/conflict_types.dart';   // ← ConflictData
+import 'screens/conflict_resolution_screen.dart'
+    deferred as conflict_lib; // P-009.4
+import 'services/conflict_types.dart'; // ← ConflictData
 import 'screens/login_screen.dart';
 import 'screens/settings_screen.dart' deferred as settings_lib; // P-009.4
-import 'screens/app_lock_screen.dart';
+import 'widgets/app_lock_gate.dart';
 import 'screens/server_setup_screen.dart';
 import 'services/app_log_service.dart';
 import 'services/artikel_db_service.dart';
@@ -45,6 +46,7 @@ import 'services/pocketbase_sync_service.dart';
 import 'services/sync_orchestrator.dart';
 import 'core/responsive.dart';
 import 'main_io.dart' if (dart.library.html) 'main_stub.dart' as platform;
+
 final _log = AppLogService.logger;
 
 void main() async {
@@ -149,7 +151,8 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
   bool _syncRunning = false;
   bool _isConflictScreenOpen = false;
   final Set<String> _activeConflictUuids = {}; // NEU: UUID-basierter Guard
-  bool _conflictCallbackRegistered = false; // NEU: Guard gegen Mehrfach-Registrierung
+  bool _conflictCallbackRegistered =
+      false; // NEU: Guard gegen Mehrfach-Registrierung
 
   // P-009.4: Deferred-Loading-Futures (einmalig beim ersten Aufruf gesetzt)
   Future<void>? _conflictLibFuture;
@@ -159,11 +162,13 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
   bool _isCheckingAuth = true;
   bool _isLoggedIn = false;
   bool _isAppLocked = false;
+  int _lockGeneration = 0;
 
   final bool _devMode = const String.fromEnvironment(
-    'PB_DEV_MODE',
-    defaultValue: '0',
-  ) == '1';
+        'PB_DEV_MODE',
+        defaultValue: '0',
+      ) ==
+      '1';
 
   @override
   void initState() {
@@ -414,7 +419,7 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
   }
 
   void _startPeriodicSync() {
-      _syncTimer?.cancel();
+    _syncTimer?.cancel();
     if (!_pbService.hasClient) return;
     // F-008: 0 = nur manuell → kein Timer
     if (_syncIntervalSeconds <= 0) {
@@ -546,7 +551,10 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
         _cleanupDone = false;
 
         if (!kIsWeb && AppLockService().onAppResumed()) {
-          setState(() => _isAppLocked = true);
+          setState(() {
+            _isAppLocked = true;
+            _lockGeneration++;
+          });
         }
 
         if (!kIsWeb && _pbService.hasClient) {
@@ -604,6 +612,21 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
       // F2: NavigatorKey für Konflikt-UI ohne BuildContext
       navigatorKey: _navigatorKey,
       home: _buildHome(),
+      builder: (context, child) {
+        final content = child ?? const SizedBox.shrink();
+        final lockGeneration = _lockGeneration;
+        return AppLockGate(
+          locked: _isLoggedIn && _isAppLocked,
+          lockGeneration: lockGeneration,
+          onUnlocked: () {
+            if (lockGeneration == _lockGeneration && _isAppLocked) {
+              setState(() => _isAppLocked = false);
+            }
+          },
+          onRecover: _pbService.reauthenticateCurrentUser,
+          child: content,
+        );
+      },
       onGenerateRoute: (settings) {
         switch (settings.name) {
           case '/settings':
@@ -634,7 +657,7 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
   }
 
   Widget _buildHome() {
-    _log.d('[Main] Baue Home-Widget. Eingeloggt: $_isLoggedIn'); // Diese Zeile einfügen    
+    _log.d('[Main] Baue Home-Widget. Eingeloggt: $_isLoggedIn');
     if (_needsSetup) {
       return ServerSetupScreen(onConfigured: _onServerConfigured);
     }
@@ -669,65 +692,55 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
       return LoginScreen(onLoginSuccess: _onLoginSuccess);
     }
 
-    if (_isAppLocked) {
-      return Stack(
-        children: [
-          _buildHomeWithBackground(),
-          AppLockScreen(
-            onUnlocked: () => setState(() => _isAppLocked = false),
-          ),
-        ],
-      );
-    }
     return _buildHomeWithBackground();
   }
 
-Widget _buildHomeWithBackground() {
-  // F-011.1: Maximalbreite für Desktop-Web
-  final appContent = ArtikelListScreen(
-    syncStatusProvider: _orchestrator,
-    onLogout: _onLogout,
-    onSyncIntervalChanged: _onSyncIntervalChanged,
-  );
-
-  // F-011.7: maxContentWidth nur auf Mobile/Tablet anwenden.
-  // Desktop braucht die volle Breite für Master-Detail.
-  final constrained = LayoutBuilder(
-    builder: (context, constraints) {
-      final isDesktop =
-          Responsive.fromConstraints(constraints) == ScreenSize.desktop;
-
-      if (isDesktop) return appContent;
-
-      return Align(
-        alignment: Alignment.topCenter,
-        child: ConstrainedBox(
-          constraints:
-              const BoxConstraints(maxWidth: AppConfig.maxContentWidth),
-          child: appContent,
-        ),
-      );
-    },
-  );
-
-  if (AppImages.hintergrundAktiv) {
-    return Stack(
-      children: [
-        Positioned.fill(
-          child: Image.asset(
-            AppImages.hintergrundPfad,
-            fit: BoxFit.cover,
-            errorBuilder: (context, error, stackTrace) {
-              return Container(
-                color: Theme.of(context).scaffoldBackgroundColor,
-              );
-            },
-          ),
-        ),
-        constrained,
-      ],
+  Widget _buildHomeWithBackground() {
+    // F-011.1: Maximalbreite für Desktop-Web
+    final appContent = ArtikelListScreen(
+      syncStatusProvider: _orchestrator,
+      onLogout: _onLogout,
+      onSyncIntervalChanged: _onSyncIntervalChanged,
     );
+
+    // F-011.7: maxContentWidth nur auf Mobile/Tablet anwenden.
+    // Desktop braucht die volle Breite für Master-Detail.
+    final constrained = LayoutBuilder(
+      builder: (context, constraints) {
+        final isDesktop =
+            Responsive.fromConstraints(constraints) == ScreenSize.desktop;
+
+        if (isDesktop) return appContent;
+
+        return Align(
+          alignment: Alignment.topCenter,
+          child: ConstrainedBox(
+            constraints:
+                const BoxConstraints(maxWidth: AppConfig.maxContentWidth),
+            child: appContent,
+          ),
+        );
+      },
+    );
+
+    if (AppImages.hintergrundAktiv) {
+      return Stack(
+        children: [
+          Positioned.fill(
+            child: Image.asset(
+              AppImages.hintergrundPfad,
+              fit: BoxFit.cover,
+              errorBuilder: (context, error, stackTrace) {
+                return Container(
+                  color: Theme.of(context).scaffoldBackgroundColor,
+                );
+              },
+            ),
+          ),
+          constrained,
+        ],
+      );
+    }
+    return constrained;
   }
-  return constrained;
-}
 }

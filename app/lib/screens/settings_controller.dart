@@ -45,6 +45,8 @@ class SettingsController extends ChangeNotifier {
   bool appLockEnabled = false;
   bool appLockBiometricsEnabled = false;
   int appLockTimeoutMinutes = 5;
+  int _appLockTimeoutGeneration = 0;
+  bool _disposed = false;
 
   bool hasUnsavedChanges = false;
   String _initialUrl = '';
@@ -86,8 +88,7 @@ class SettingsController extends ChangeNotifier {
         await _appLockService.init();
         appLockEnabled = _appLockService.isEnabled;
         appLockBiometricsEnabled = _appLockService.isBiometricsEnabled;
-        final timeoutMinutes =
-            (_appLockService.timeoutSeconds / 60).round();
+        final timeoutMinutes = (_appLockService.timeoutSeconds / 60).round();
         appLockTimeoutMinutes =
             timeoutMinutes == 0 ? 0 : timeoutMinutes.clamp(1, 30);
       }
@@ -96,13 +97,12 @@ class SettingsController extends ChangeNotifier {
       _initialArtikelNummer = artikelNummerController.text.trim();
       hasUnsavedChanges = false;
 
-      showLastSync =
-          prefs.getBool(showLastSyncPrefsKey) ?? defaultShowLastSync;
+      showLastSync = prefs.getBool(showLastSyncPrefsKey) ?? defaultShowLastSync;
       onShowLastSyncChanged?.call(showLastSync);
 
 // F-008: Sync-Intervall laden
-      syncIntervalSeconds = prefs.getInt(syncIntervalPrefsKey)
-          ?? defaultSyncIntervalSeconds;
+      syncIntervalSeconds =
+          prefs.getInt(syncIntervalPrefsKey) ?? defaultSyncIntervalSeconds;
 
       pbConnectionOk = null;
 
@@ -213,8 +213,7 @@ class SettingsController extends ChangeNotifier {
   Future<bool> deleteDatabase() async {
     if (kIsWeb) return false;
     try {
-      final startId =
-          int.tryParse(artikelNummerController.text.trim()) ?? 1000;
+      final startId = int.tryParse(artikelNummerController.text.trim()) ?? 1000;
       await _db.resetDatabase(startId: startId);
       await checkDatabaseStatus();
       await loadSettings();
@@ -272,26 +271,42 @@ class SettingsController extends ChangeNotifier {
 
   Future<void> setAppLockEnabled(bool value) async {
     if (kIsWeb) return;
+    await _appLockService.setEnabled(value);
+    if (_disposed) return;
     appLockEnabled = value;
     notifyListeners();
-    await _appLockService.setEnabled(value);
   }
 
   Future<void> setAppLockBiometricsEnabled(bool value) async {
     if (kIsWeb) return;
+    await _appLockService.setBiometricsEnabled(value);
+    if (_disposed) return;
     appLockBiometricsEnabled = value;
     notifyListeners();
-    await _appLockService.setBiometricsEnabled(value);
   }
 
   Future<void> setAppLockTimeoutMinutes(int minutes) async {
     if (kIsWeb) return;
-    appLockTimeoutMinutes = minutes == 0 ? 0 : minutes.clamp(1, 30);
-    notifyListeners();
-    await _appLockService.setTimeoutSeconds(appLockTimeoutMinutes * 60);
+    final generation = ++_appLockTimeoutGeneration;
+    final nextMinutes = minutes == 0 ? 0 : minutes.clamp(1, 30);
+    try {
+      await _appLockService.setTimeoutSeconds(nextMinutes * 60);
+      if (_disposed || generation != _appLockTimeoutGeneration) return;
+      appLockTimeoutMinutes = nextMinutes;
+      notifyListeners();
+    } catch (_) {
+      if (!_disposed && generation == _appLockTimeoutGeneration) {
+        final savedMinutes = (_appLockService.timeoutSeconds / 60).round();
+        appLockTimeoutMinutes =
+            savedMinutes == 0 ? 0 : savedMinutes.clamp(1, 30);
+        notifyListeners();
+      }
+      rethrow;
+    }
   }
 
   void setAppLockTimeoutPreview(int minutes) {
+    _appLockTimeoutGeneration++;
     appLockTimeoutMinutes = minutes == 0 ? 0 : minutes.clamp(1, 30);
     notifyListeners();
   }
@@ -343,6 +358,7 @@ class SettingsController extends ChangeNotifier {
 
   @override
   void dispose() {
+    _disposed = true;
     pocketBaseUrlController.removeListener(checkForUnsavedChanges);
     artikelNummerController.removeListener(checkForUnsavedChanges);
     artikelNummerController.dispose();

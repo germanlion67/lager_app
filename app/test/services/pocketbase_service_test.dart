@@ -75,6 +75,9 @@ class _FakeAuthRecordService extends RecordService {
   bool authRefreshShouldSucceed;
   int authRefreshFailureStatus = 401;
   bool requestPasswordResetShouldSucceed;
+  final String authenticatedUserId;
+  Completer<void>? passwordResponseGate;
+  Completer<void>? passwordRequestStarted;
 
   /// Referenz auf den übergeordneten PocketBase-Client.
   /// Wird benötigt um authStore.save() aufzurufen —
@@ -86,6 +89,7 @@ class _FakeAuthRecordService extends RecordService {
     this.authWithPasswordShouldSucceed = true,
     this.authRefreshShouldSucceed = true,
     this.requestPasswordResetShouldSucceed = true,
+    this.authenticatedUserId = 'user-001',
   })  : _pb = pb,
         super(pb, 'users');
 
@@ -99,6 +103,8 @@ class _FakeAuthRecordService extends RecordService {
     String? fields,
     Map<String, String> headers = const {},
   }) async {
+    passwordRequestStarted?.complete();
+    await passwordResponseGate?.future;
     if (!authWithPasswordShouldSucceed) {
       throw ClientException(
         url: Uri.parse(
@@ -111,9 +117,10 @@ class _FakeAuthRecordService extends RecordService {
       );
     }
 
-    const token = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJleHAiOjE4OTM0NTI0NjF9.yVr-4JxMz6qUf1MIlGx8iW2ktUrQaFecjY_TMm7Bo4o';
+    const token =
+        'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJleHAiOjE4OTM0NTI0NjF9.yVr-4JxMz6qUf1MIlGx8iW2ktUrQaFecjY_TMm7Bo4o';
     final record = RecordModel.fromJson({
-      'id': 'user-001',
+      'id': authenticatedUserId,
       'collectionId': '_pb_users_auth_',
       'collectionName': 'users',
       'email': usernameOrEmail,
@@ -150,7 +157,8 @@ class _FakeAuthRecordService extends RecordService {
       );
     }
 
-    const token = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJleHAiOjE4OTM0NTI0NjF9.yVr-4JxMz6qUf1MIlGx8iW2ktUrQaFecjY_TMm7Bo4o';
+    const token =
+        'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJleHAiOjE4OTM0NTI0NjF9.yVr-4JxMz6qUf1MIlGx8iW2ktUrQaFecjY_TMm7Bo4o';
     final record = RecordModel.fromJson({
       'id': 'user-001',
       'collectionId': '_pb_users_auth_',
@@ -206,6 +214,7 @@ class _FakePocketBaseForAuth extends PocketBase {
     bool authWithPasswordShouldSucceed = true,
     bool authRefreshShouldSucceed = true,
     bool requestPasswordResetShouldSucceed = true,
+    String authenticatedUserId = 'user-001',
   }) {
     final pb = _FakePocketBaseForAuth._();
     pb.fakeRecordService = _FakeAuthRecordService(
@@ -213,6 +222,7 @@ class _FakePocketBaseForAuth extends PocketBase {
       authWithPasswordShouldSucceed: authWithPasswordShouldSucceed,
       authRefreshShouldSucceed: authRefreshShouldSucceed,
       requestPasswordResetShouldSucceed: requestPasswordResetShouldSucceed,
+      authenticatedUserId: authenticatedUserId,
     );
     return pb;
   }
@@ -703,6 +713,253 @@ void main() {
         );
       });
     }
+  });
+
+  // =========================================================================
+  // reauthenticateCurrentUser()
+  // =========================================================================
+
+  group('reauthenticateCurrentUser()', () {
+    const expiredToken = 'e30.eyJleHAiOjF9.signature';
+
+    RecordModel user(String id, String email) => RecordModel.fromJson({
+          'id': id,
+          'collectionId': '_pb_users_auth_',
+          'collectionName': 'users',
+          'email': email,
+        });
+
+    Future<void> checkDelayedResponse({
+      required Future<void> Function(
+        PocketBaseService service,
+        _FakePocketBaseForAuth activeClient,
+      ) changeSession,
+      required bool expected,
+    }) async {
+      final activeClient = _FakePocketBaseForAuth();
+      activeClient.authStore.save(expiredToken, user('user-001', 'a@test.de'));
+      expect(activeClient.authStore.isValid, isFalse);
+      final verificationClient = _FakePocketBaseForAuth();
+      final started = Completer<void>();
+      final gate = Completer<void>();
+      verificationClient.fakeRecordService
+        ..passwordRequestStarted = started
+        ..passwordResponseGate = gate;
+      var requestedUrl = '';
+      PocketBaseService.overrideForTesting(
+        activeClient,
+        url: 'https://server.example.test',
+        reauthenticationClientFactory: (url) {
+          requestedUrl = url;
+          return verificationClient;
+        },
+      );
+      final service = PocketBaseService();
+      final result = service.reauthenticateCurrentUser('password');
+      await started.future;
+      await changeSession(service, activeClient);
+      final tokenBeforeResponse = activeClient.authStore.token;
+      final recordBeforeResponse = activeClient.authStore.record;
+      gate.complete();
+
+      expect(await result, expected);
+      expect(requestedUrl, 'https://server.example.test');
+      expect(activeClient.authStore.token, tokenBeforeResponse);
+      expect(activeClient.authStore.record, same(recordBeforeResponse));
+      expect(verificationClient.authStore.token, isEmpty);
+      expect(verificationClient.authStore.record, isNull);
+    }
+
+    test('akzeptiert verzögerte Antwort bei unveränderter abgelaufener Sitzung',
+        () async {
+      await checkDelayedResponse(
+        changeSession: (_, __) async {},
+        expected: true,
+      );
+    });
+
+    test('lehnt verzögerte Antwort nach Logout ab', () async {
+      await checkDelayedResponse(
+        changeSession: (service, _) async => service.logout(),
+        expected: false,
+      );
+    });
+
+    test('lehnt verzögerte Antwort nach Kontowechsel ab', () async {
+      await checkDelayedResponse(
+        changeSession: (_, client) async {
+          client.authStore.save(expiredToken, user('user-002', 'b@test.de'));
+        },
+        expected: false,
+      );
+    });
+
+    test('lehnt auch einen vorübergehenden Logout ab', () async {
+      await checkDelayedResponse(
+        changeSession: (service, client) async {
+          service.logout();
+          client.authStore.save(expiredToken, user('user-001', 'a@test.de'));
+        },
+        expected: false,
+      );
+    });
+
+    test('lehnt verzögerte Antwort nach Clientwechsel ab', () async {
+      await checkDelayedResponse(
+        changeSession: (_, __) async {
+          final replacement = _FakePocketBaseForAuth();
+          replacement.authStore
+              .save(expiredToken, user('user-001', 'a@test.de'));
+          PocketBaseService.overrideForTesting(
+            replacement,
+            url: 'https://server.example.test',
+          );
+        },
+        expected: false,
+      );
+    });
+
+    test('lehnt verzögerte Antwort nach Serverwechsel ab', () async {
+      await checkDelayedResponse(
+        changeSession: (_, client) async {
+          PocketBaseService.overrideForTesting(
+            client,
+            url: 'https://other.example.test',
+          );
+        },
+        expected: false,
+      );
+    });
+
+    test('lehnt auch einen vorübergehenden Clientwechsel ab', () async {
+      await checkDelayedResponse(
+        changeSession: (_, client) async {
+          PocketBaseService.overrideForTesting(
+            _FakePocketBaseForAuth(),
+            url: 'https://server.example.test',
+          );
+          PocketBaseService.overrideForTesting(
+            client,
+            url: 'https://server.example.test',
+          );
+        },
+        expected: false,
+      );
+    });
+
+    test('lehnt eine geänderte Client-Basisadresse ab', () async {
+      await checkDelayedResponse(
+        changeSession: (_, client) async {
+          client.baseURL = 'https://other.example.test';
+        },
+        expected: false,
+      );
+    });
+
+    test('erlaubt Tokenwechsel für dieselbe Identität', () async {
+      await checkDelayedResponse(
+        changeSession: (_, client) async {
+          client.authStore.save('another-token', user('user-001', 'a@test.de'));
+        },
+        expected: true,
+      );
+    });
+
+    test('lehnt Wiederverwendung des aktiven Clients unverändert ab', () async {
+      final activeClient = _FakePocketBaseForAuth();
+      final record = user('user-001', 'a@test.de');
+      activeClient.authStore.save(expiredToken, record);
+      PocketBaseService.overrideForTesting(
+        activeClient,
+        reauthenticationClientFactory: (_) => activeClient,
+      );
+
+      expect(
+        await PocketBaseService().reauthenticateCurrentUser('pw'),
+        isFalse,
+      );
+      expect(activeClient.authStore.token, expiredToken);
+      expect(activeClient.authStore.record, same(record));
+    });
+
+    test('lehnt einen separaten Client mit aktivem AuthStore ab', () async {
+      final activeClient = _FakePocketBaseForAuth();
+      final record = user('user-001', 'a@test.de');
+      activeClient.authStore.save(expiredToken, record);
+      final sharedStoreClient = PocketBase(
+        'http://fake',
+        authStore: activeClient.authStore,
+      );
+      PocketBaseService.overrideForTesting(
+        activeClient,
+        reauthenticationClientFactory: (_) => sharedStoreClient,
+      );
+
+      expect(
+        await PocketBaseService().reauthenticateCurrentUser('pw'),
+        isFalse,
+      );
+      expect(activeClient.authStore.token, expiredToken);
+      expect(activeClient.authStore.record, same(record));
+    });
+
+    test('prüft dasselbe Konto ohne die aktive Sitzung zu verändern', () async {
+      final activeClient = _FakePocketBaseForAuth();
+      activeClient.authStore.save(
+        'active-session-token',
+        RecordModel.fromJson({
+          'id': 'user-001',
+          'collectionId': '_pb_users_auth_',
+          'collectionName': 'users',
+          'email': 'user@example.com',
+        }),
+      );
+      final verificationClient = _FakePocketBaseForAuth();
+      PocketBaseService.overrideForTesting(
+        activeClient,
+        url: 'https://pocketbase.example.test',
+        reauthenticationClientFactory: (_) => verificationClient,
+      );
+
+      final result = await PocketBaseService().reauthenticateCurrentUser(
+        'correct-password',
+      );
+
+      expect(result, isTrue);
+      expect(activeClient.authStore.token, 'active-session-token');
+      expect(activeClient.authStore.record?.id, 'user-001');
+      expect(verificationClient.authStore.isValid, isFalse);
+    });
+
+    test('lehnt gültige Zugangsdaten für ein anderes Konto ab', () async {
+      final activeClient = _FakePocketBaseForAuth();
+      activeClient.authStore.save(
+        'active-session-token',
+        RecordModel.fromJson({
+          'id': 'user-001',
+          'collectionId': '_pb_users_auth_',
+          'collectionName': 'users',
+          'email': 'user@example.com',
+        }),
+      );
+      final verificationClient = _FakePocketBaseForAuth(
+        authenticatedUserId: 'user-002',
+      );
+      PocketBaseService.overrideForTesting(
+        activeClient,
+        url: 'https://pocketbase.example.test',
+        reauthenticationClientFactory: (_) => verificationClient,
+      );
+
+      final result = await PocketBaseService().reauthenticateCurrentUser(
+        'another-account-password',
+      );
+
+      expect(result, isFalse);
+      expect(activeClient.authStore.token, 'active-session-token');
+      expect(activeClient.authStore.record?.id, 'user-001');
+      expect(verificationClient.authStore.isValid, isFalse);
+    });
   });
 
   // =========================================================================

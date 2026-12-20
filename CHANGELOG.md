@@ -2,6 +2,14 @@
 
 Alle wichtigen Änderungen am Projekt werden in dieser Datei dokumentiert.
 
+## Nicht veröffentlicht
+
+### App-Sperre
+
+- Navigatorweite Abschirmung einschließlich Dialogen bei Erhalt des Routenstapels; verspätete Authentifizierungsergebnisse aus älteren Sperrzyklen werden verworfen.
+- Optionale Online-Wiederherstellung durch erneute PocketBase-Passwortprüfung für dieselbe Kontoidentität, ohne aktive Sitzung oder lokale Daten zu verändern.
+- Fehlerbehandlung für App-Lock-Einstellungen und serialisierte Timeout-Schreibvorgänge; ergänzende Widget- und Servicetests. Gerätetests stehen noch aus.
+
 ## [v0.9.9+74] - fix: config.js caching-bug + CSP font-src korrigiert - 2026-05-18
 
 ### 🐛 Behoben

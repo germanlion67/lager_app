@@ -1,5 +1,7 @@
 // lib/screens/settings_screen.dart
 
+import 'dart:async';
+
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -99,7 +101,23 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
       ..showSnackBar(SnackBar(content: Text(message)));
   }
 
-  Future<void> _changeAppLock({required bool value, required bool biometric}) async {
+  Future<void> _changeAppLockTimeout(int minutes) async {
+    try {
+      await _controller.setAppLockTimeoutMinutes(minutes);
+    } catch (e, st) {
+      AppLogService.logger.e(
+        'Sperr-Timeout konnte nicht gespeichert werden',
+        error: e,
+        stackTrace: st,
+      );
+      _showAppLockMessage(
+        'Sperr-Timeout konnte nicht gespeichert werden. Bitte erneut versuchen.',
+      );
+    }
+  }
+
+  Future<void> _changeAppLock(
+      {required bool value, required bool biometric,}) async {
     if (_isChangingAppLock) return;
     setState(() => _isChangingAppLock = true);
     try {
@@ -135,39 +153,65 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
       }
 
       if (!mounted) return;
-      if (biometric) {
-        await _controller.setAppLockBiometricsEnabled(value);
-      } else {
-        await _controller.setAppLockEnabled(value);
+      try {
+        if (biometric) {
+          await _controller.setAppLockBiometricsEnabled(value);
+        } else {
+          await _controller.setAppLockEnabled(value);
+        }
+      } catch (e, st) {
+        AppLogService.logger.e(
+          'App-Sperre konnte nicht gespeichert werden',
+          error: e,
+          stackTrace: st,
+        );
+        _showAppLockMessage(
+          'App-Sperre konnte nicht gespeichert werden. Bitte erneut versuchen.',
+        );
+        return;
       }
       if (!mounted) return;
-      _showAppLockMessage(biometric
-          ? (value ? 'Biometrie aktiviert' : 'Biometrie deaktiviert')
-          : (value ? 'App-Sperre aktiviert' : 'App-Sperre deaktiviert'),);
+      _showAppLockMessage(
+        biometric
+            ? (value ? 'Biometrie aktiviert' : 'Biometrie deaktiviert')
+            : (value ? 'App-Sperre aktiviert' : 'App-Sperre deaktiviert'),
+      );
     } on LocalAuthException catch (e, st) {
-      AppLogService.logger.w('Authentifizierung fehlgeschlagen',
-          error: e, stackTrace: st,);
+      AppLogService.logger.w(
+        'Authentifizierung fehlgeschlagen',
+        error: e,
+        stackTrace: st,
+      );
       _showAppLockMessage(
         'Authentifizierung nicht möglich oder abgebrochen. '
         'Die Einstellung wurde nicht geändert. Bitte Gerätesperre bzw. '
         'Biometrie in den Systemeinstellungen prüfen.',
       );
     } on PlatformException catch (e, st) {
-      AppLogService.logger.w('Authentifizierung nicht verfügbar',
-          error: e, stackTrace: st,);
+      AppLogService.logger.w(
+        'Authentifizierung nicht verfügbar',
+        error: e,
+        stackTrace: st,
+      );
       _showAppLockMessage(
         'Authentifizierung nicht verfügbar. Die Einstellung wurde nicht geändert.',
       );
     } on MissingPluginException catch (e, st) {
-      AppLogService.logger.w('Authentifizierungs-Plugin nicht verfügbar',
-          error: e, stackTrace: st,);
+      AppLogService.logger.w(
+        'Authentifizierungs-Plugin nicht verfügbar',
+        error: e,
+        stackTrace: st,
+      );
       _showAppLockMessage(
         'Authentifizierung auf dieser Plattform nicht verfügbar. '
         'Die Einstellung wurde nicht geändert.',
       );
     } catch (e, st) {
-      AppLogService.logger.e('App-Sperre konnte nicht geändert werden',
-          error: e, stackTrace: st,);
+      AppLogService.logger.e(
+        'App-Sperre konnte nicht geändert werden',
+        error: e,
+        stackTrace: st,
+      );
       _showAppLockMessage(
         'App-Sperre konnte nicht geändert oder gespeichert werden. '
         'Bitte Einstellung prüfen.',
@@ -177,7 +221,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
         setState(() => _isChangingAppLock = false);
         if (_refreshBiometricsAfterChange) {
           _refreshBiometricsAfterChange = false;
-            await _checkBiometricAvailability();
+          await _checkBiometricAvailability();
         }
       }
     }
@@ -626,8 +670,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
                   return 'Bitte eine URL eingeben';
                 }
                 final url = value.trim();
-                if (!url.startsWith('http://') &&
-                    !url.startsWith('https://')) {
+                if (!url.startsWith('http://') && !url.startsWith('https://')) {
                   return 'URL muss mit http:// oder https:// beginnen';
                 }
                 return null;
@@ -865,9 +908,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
                       radius: AppConfig.avatarRadiusSmall,
                       backgroundColor: colorScheme.primaryContainer,
                       child: Text(
-                        userEmail.isNotEmpty
-                            ? userEmail[0].toUpperCase()
-                            : '?',
+                        userEmail.isNotEmpty ? userEmail[0].toUpperCase() : '?',
                         style: textTheme.titleSmall?.copyWith(
                           fontWeight: FontWeight.bold,
                           color: colorScheme.onPrimaryContainer,
@@ -1013,12 +1054,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
                   ])
                     ChoiceChip(
                       label: Text(option.$2),
-                      selected:
-                          _controller.appLockTimeoutMinutes == option.$1,
-                      onSelected: (selected) async {
+                      selected: _controller.appLockTimeoutMinutes == option.$1,
+                      onSelected: (selected) {
                         if (!selected) return;
-                        await _controller
-                            .setAppLockTimeoutMinutes(option.$1);
+                        unawaited(_changeAppLockTimeout(option.$1));
                       },
                     ),
                   ChoiceChip(
@@ -1026,12 +1065,12 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
                     selected: !const {0, 1, 5, 15, 30}.contains(
                       _controller.appLockTimeoutMinutes,
                     ),
-                    onSelected: (selected) async {
+                    onSelected: (selected) {
                       if (!selected) return;
                       if (const {0, 1, 5, 15, 30}.contains(
                         _controller.appLockTimeoutMinutes,
                       )) {
-                        await _controller.setAppLockTimeoutMinutes(10);
+                        unawaited(_changeAppLockTimeout(10));
                       }
                     },
                   ),
@@ -1050,9 +1089,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
                   onChanged: (value) {
                     _controller.setAppLockTimeoutPreview(value.round());
                   },
-                  onChangeEnd: (value) async {
-                    await _controller
-                        .setAppLockTimeoutMinutes(value.round());
+                  onChangeEnd: (value) {
+                    unawaited(_changeAppLockTimeout(value.round()));
                   },
                 ),
               ],
@@ -1068,12 +1106,12 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
     final textTheme = Theme.of(context).textTheme;
 
     const levels = <String, String>{
-      'trace':   '🔍 Trace',
-      'debug':   '🐛 Debug',
-      'info':    'ℹ️ Info',
+      'trace': '🔍 Trace',
+      'debug': '🐛 Debug',
+      'info': 'ℹ️ Info',
       'warning': '⚠️ Warning',
-      'error':   '❌ Error',
-      'fatal':   '💀 Fatal',
+      'error': '❌ Error',
+      'fatal': '💀 Fatal',
     };
 
     return Card(
@@ -1097,12 +1135,13 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
             const SizedBox(height: AppConfig.spacingMedium),
             FutureBuilder<String>(
               future: SharedPreferences.getInstance().then(
-                (p) => p.getString(AppConfig.logViewerDefaultLevelPrefsKey)
-                    ?? AppConfig.logViewerDefaultLevelFallback,
+                (p) =>
+                    p.getString(AppConfig.logViewerDefaultLevelPrefsKey) ??
+                    AppConfig.logViewerDefaultLevelFallback,
               ),
               builder: (context, snapshot) {
-                final currentValue = snapshot.data
-                    ?? AppConfig.logViewerDefaultLevelFallback;
+                final currentValue =
+                    snapshot.data ?? AppConfig.logViewerDefaultLevelFallback;
 
                 return ListTile(
                   contentPadding: EdgeInsets.zero,

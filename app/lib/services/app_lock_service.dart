@@ -53,6 +53,7 @@ class AppLockService {
   int _timeoutSeconds = defaultTimeoutSeconds;
   bool _biometricsEnabled = false;
   bool _initialized = false;
+  Future<void> _timeoutWrites = Future<void>.value();
 
   // ── Getter ────────────────────────────────────────────────────────────────
   bool get isEnabled => _enabled;
@@ -71,21 +72,38 @@ class AppLockService {
 
   // ── Einstellungen ändern ──────────────────────────────────────────────────
   Future<void> setEnabled(bool value) async {
-    _enabled = value;
     final prefs = await _prefsProvider();
-    await prefs.setBool(prefKeyEnabled, value);
+    final saved = await prefs.setBool(prefKeyEnabled, value);
+    if (!saved) {
+      throw StateError('App-Sperre konnte nicht gespeichert werden.');
+    }
+    _enabled = value;
   }
 
-  Future<void> setTimeoutSeconds(int seconds) async {
-    _timeoutSeconds = seconds;
-    final prefs = await _prefsProvider();
-    await prefs.setInt(prefKeyTimeout, seconds);
+  Future<void> setTimeoutSeconds(int seconds) {
+    final write = _timeoutWrites.then((_) async {
+      final prefs = await _prefsProvider();
+      final saved = await prefs.setInt(prefKeyTimeout, seconds);
+      if (!saved) {
+        throw StateError('Sperr-Timeout konnte nicht gespeichert werden.');
+      }
+      _timeoutSeconds = seconds;
+    });
+    // Ein Fehler darf die Warteschlange nicht für spätere Änderungen blockieren.
+    _timeoutWrites =
+        write.then<void>((_) {}, onError: (Object _, StackTrace __) {});
+    return write;
   }
 
   Future<void> setBiometricsEnabled(bool value) async {
-    _biometricsEnabled = value;
     final prefs = await _prefsProvider();
-    await prefs.setBool(prefKeyBiometrics, value);
+    final saved = await prefs.setBool(prefKeyBiometrics, value);
+    if (!saved) {
+      throw StateError(
+        'Biometrie-Einstellung konnte nicht gespeichert werden.',
+      );
+    }
+    _biometricsEnabled = value;
   }
 
   // ── Lifecycle-Hooks ───────────────────────────────────────────────────────

@@ -1,11 +1,18 @@
 // test/services/settings_controller_test.dart
 
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+// ignore: depend_on_referenced_packages
+import 'package:shared_preferences_platform_interface/shared_preferences_platform_interface.dart';
 
 import 'package:lager_app/screens/settings_controller.dart';
 import 'package:lager_app/screens/settings_state.dart';
+import 'package:lager_app/services/app_lock_service.dart';
 import 'package:lager_app/services/pocketbase_service.dart';
+
+import '../helpers/app_lock_preferences_store.dart';
 
 class FakePocketBaseService extends PocketBaseService {
   FakePocketBaseService({
@@ -69,6 +76,109 @@ void main() {
   });
 
   group('SettingsController', () {
+    test('Timeout-Änderungen und Vorschau überholen sich nicht', () async {
+      final store = AppLockPreferencesStore();
+      SharedPreferencesStorePlatform.instance = store;
+      final firstWrite = Completer<bool>();
+      final started = Completer<void>();
+      store.onWrite = (_, value) {
+        if (value == 60) {
+          started.complete();
+          return firstWrite.future;
+        }
+        return Future.value(true);
+      };
+      final service = AppLockService.testable();
+      final controller = SettingsController(appLockService: service);
+      final first = controller.setAppLockTimeoutMinutes(1);
+      await started.future;
+      controller.setAppLockTimeoutPreview(12);
+      firstWrite.complete(true);
+      await first;
+      expect(controller.appLockTimeoutMinutes, 12);
+      await controller.setAppLockTimeoutMinutes(12);
+      expect(service.timeoutSeconds, 720);
+      expect((await store.getAll())['flutter.${AppLockService.prefKeyTimeout}'],
+          720,);
+      controller.dispose();
+    });
+
+    test('Fehler der letzten Timeout-Änderung stellt letzten Erfolg wieder her',
+        () async {
+      final store = AppLockPreferencesStore();
+      SharedPreferencesStorePlatform.instance = store;
+      final firstWrite = Completer<bool>();
+      final started = Completer<void>();
+      store.onWrite = (_, value) {
+        if (value == 60) {
+          started.complete();
+          return firstWrite.future;
+        }
+        return Future.value(false);
+      };
+      final service = AppLockService.testable();
+      final controller = SettingsController(appLockService: service);
+      final first = controller.setAppLockTimeoutMinutes(1);
+      await started.future;
+      final second = controller.setAppLockTimeoutMinutes(15);
+      final failure = expectLater(second, throwsStateError);
+      firstWrite.complete(true);
+      await first;
+      await failure;
+      expect(controller.appLockTimeoutMinutes, 1);
+      expect(service.timeoutSeconds, 60);
+      expect((await store.getAll())['flutter.${AppLockService.prefKeyTimeout}'],
+          60,);
+      controller.dispose();
+    });
+
+    test('Parallele erfolgreiche Timeout-Änderungen enden beim letzten Wert',
+        () async {
+      final store = AppLockPreferencesStore();
+      SharedPreferencesStorePlatform.instance = store;
+      final firstWrite = Completer<bool>();
+      final started = Completer<void>();
+      store.onWrite = (_, value) {
+        if (value == 60) {
+          started.complete();
+          return firstWrite.future;
+        }
+        return Future.value(true);
+      };
+      final service = AppLockService.testable();
+      final controller = SettingsController(appLockService: service);
+      final first = controller.setAppLockTimeoutMinutes(1);
+      await started.future;
+      final second = controller.setAppLockTimeoutMinutes(15);
+      firstWrite.complete(true);
+      await Future.wait([first, second]);
+      expect(store.writes, [60, 900]);
+      expect(controller.appLockTimeoutMinutes, 15);
+      expect(service.timeoutSeconds, 900);
+      expect((await store.getAll())['flutter.${AppLockService.prefKeyTimeout}'],
+          900,);
+      controller.dispose();
+    });
+
+    test('Ausstehende App-Lock-Speicherung benachrichtigt nicht nach dispose',
+        () async {
+      final store = AppLockPreferencesStore();
+      SharedPreferencesStorePlatform.instance = store;
+      final write = Completer<bool>();
+      final started = Completer<void>();
+      store.onWrite = (_, __) {
+        started.complete();
+        return write.future;
+      };
+      final controller =
+          SettingsController(appLockService: AppLockService.testable());
+      final pending = controller.setAppLockTimeoutMinutes(1);
+      await started.future;
+      controller.dispose();
+      write.complete(true);
+      await pending;
+    });
+
     test('lädt Defaults korrekt inklusive F-007 Default true', () async {
       final controller = SettingsController();
 
@@ -133,7 +243,8 @@ void main() {
       controller.dispose();
     });
 
-    test('saveSettings speichert artikel_start_nummer nicht bei nicht leerer DB',
+    test(
+        'saveSettings speichert artikel_start_nummer nicht bei nicht leerer DB',
         () async {
       final controller = SettingsController();
       await controller.init();
@@ -166,7 +277,8 @@ void main() {
       controller.dispose();
     });
 
-    test('setzt hasUnsavedChanges zurück, wenn URL auf Initialwert zurückgesetzt wird',
+    test(
+        'setzt hasUnsavedChanges zurück, wenn URL auf Initialwert zurückgesetzt wird',
         () async {
       final controller = SettingsController();
       await controller.init();
@@ -206,7 +318,8 @@ void main() {
       controller.dispose();
     });
 
-    test('resetPocketBaseUrl setzt URL zurück und entfernt ungespeicherte Änderungen',
+    test(
+        'resetPocketBaseUrl setzt URL zurück und entfernt ungespeicherte Änderungen',
         () async {
       final fakeService = FakePocketBaseService(
         initialUrl: 'https://initial.example.com',
@@ -216,7 +329,8 @@ void main() {
       final controller = SettingsController(pocketBaseService: fakeService);
       await controller.init();
 
-      expect(controller.pocketBaseUrlController.text, 'https://initial.example.com');
+      expect(controller.pocketBaseUrlController.text,
+          'https://initial.example.com',);
       expect(controller.hasUnsavedChanges, isFalse);
 
       controller.pocketBaseUrlController.text = 'https://changed.example.com';
@@ -235,7 +349,8 @@ void main() {
       controller.dispose();
     });
 
-    test('saveSettings setzt URL bei Ablehnung auf Initialwert zurück', () async {
+    test('saveSettings setzt URL bei Ablehnung auf Initialwert zurück',
+        () async {
       final fakeService = FakePocketBaseService(
         initialUrl: 'https://initial.example.com',
         updateUrlResult: false,
@@ -249,7 +364,8 @@ void main() {
       final result = await controller.saveSettings();
 
       expect(result, SaveSettingsResult.pocketBaseUrlRejected);
-      expect(controller.pocketBaseUrlController.text, 'https://initial.example.com');
+      expect(controller.pocketBaseUrlController.text,
+          'https://initial.example.com',);
       expect(controller.pbConnectionOk, isFalse);
       expect(controller.hasUnsavedChanges, isFalse);
 
@@ -272,7 +388,8 @@ void main() {
 
       expect(result, SaveSettingsResult.success);
       expect(fakeService.lastUpdateUrl, 'https://new.example.com');
-      expect(controller.pocketBaseUrlController.text, 'https://new.example.com');
+      expect(
+          controller.pocketBaseUrlController.text, 'https://new.example.com',);
       expect(controller.hasUnsavedChanges, isFalse);
 
       controller.dispose();
@@ -293,7 +410,8 @@ void main() {
       final result = await controller.saveSettings();
 
       expect(result, SaveSettingsResult.error);
-      expect(controller.pocketBaseUrlController.text, 'https://new.example.com');
+      expect(
+          controller.pocketBaseUrlController.text, 'https://new.example.com',);
       expect(controller.hasUnsavedChanges, isTrue);
 
       controller.dispose();
@@ -334,6 +452,5 @@ void main() {
 
       controller.dispose();
     });
-
   });
 }

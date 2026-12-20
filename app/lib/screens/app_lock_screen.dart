@@ -8,12 +8,14 @@ import '../services/app_lock_service.dart';
 
 class AppLockScreen extends StatefulWidget {
   final VoidCallback onUnlocked;
+  final Future<bool> Function(String password)? onRecover;
   @visibleForTesting
   final LocalAuthentication? authentication;
 
   const AppLockScreen({
     super.key,
     required this.onUnlocked,
+    this.onRecover,
     this.authentication,
   });
 
@@ -25,6 +27,7 @@ class _AppLockScreenState extends State<AppLockScreen> {
   late final _auth = widget.authentication ?? LocalAuthentication();
   bool _isBiometricAvailable = false;
   bool _isAuthenticating = false;
+  bool _isRecoveryDialogOpen = false;
   bool _hasAttemptedAuthentication = false;
   bool _unlocked = false;
   String? _errorMessage;
@@ -130,6 +133,54 @@ class _AppLockScreenState extends State<AppLockScreen> {
     }
   }
 
+  Future<void> _recoverWithPocketBase() async {
+    final onRecover = widget.onRecover;
+    if (!mounted ||
+        _isAuthenticating ||
+        _isRecoveryDialogOpen ||
+        onRecover == null) {
+      return;
+    }
+    setState(() => _isRecoveryDialogOpen = true);
+    try {
+      final password = await showDialog<String>(
+        context: context,
+        builder: (_) => const _PocketBaseRecoveryDialog(),
+      );
+      if (!mounted || password == null || password.isEmpty) return;
+
+      setState(() {
+        _isAuthenticating = true;
+        _errorMessage = null;
+      });
+      if (await onRecover(password)) {
+        if (!mounted) return;
+        _unlocked = true;
+        widget.onUnlocked();
+      } else if (mounted) {
+        setState(() {
+          _errorMessage =
+              'Anmeldung nicht möglich. Prüfen Sie Passwort und Verbindung. '
+              'Die App bleibt gesperrt.';
+        });
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _errorMessage = 'Anmeldung nicht möglich. Prüfen Sie die Verbindung. '
+              'Die App bleibt gesperrt.';
+        });
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isAuthenticating = false;
+          _isRecoveryDialogOpen = false;
+        });
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -220,12 +271,84 @@ class _AppLockScreenState extends State<AppLockScreen> {
                         ),
                       ),
                     ),
+                  if (widget.onRecover != null) ...[
+                    const SizedBox(height: 12),
+                    TextButton.icon(
+                      onPressed: _isAuthenticating || _isRecoveryDialogOpen
+                          ? null
+                          : _recoverWithPocketBase,
+                      icon: const Icon(Icons.account_circle_outlined),
+                      label: const Text('Mit PocketBase-Konto entsperren'),
+                    ),
+                  ],
                 ],
               ),
             ),
           ),
         ),
       ),
+    );
+  }
+}
+
+class _PocketBaseRecoveryDialog extends StatefulWidget {
+  const _PocketBaseRecoveryDialog();
+
+  @override
+  State<_PocketBaseRecoveryDialog> createState() =>
+      _PocketBaseRecoveryDialogState();
+}
+
+class _PocketBaseRecoveryDialogState extends State<_PocketBaseRecoveryDialog> {
+  final _passwordController = TextEditingController();
+
+  @override
+  void dispose() {
+    _passwordController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Mit PocketBase-Konto entsperren'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'Dazu ist eine Internetverbindung erforderlich. '
+            'Das Passwort wird für das aktuell angemeldete Konto geprüft.',
+          ),
+          const SizedBox(height: 16),
+          TextField(
+            controller: _passwordController,
+            autofocus: true,
+            obscureText: true,
+            enableSuggestions: false,
+            autocorrect: false,
+            autofillHints: const [AutofillHints.password],
+            textInputAction: TextInputAction.done,
+            onSubmitted: (value) => Navigator.of(context).pop(value),
+            decoration: const InputDecoration(
+              labelText: 'Passwort',
+              border: OutlineInputBorder(),
+            ),
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Abbrechen'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.of(context).pop(
+            _passwordController.text,
+          ),
+          child: const Text('Prüfen'),
+        ),
+      ],
     );
   }
 }

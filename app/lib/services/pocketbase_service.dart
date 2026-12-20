@@ -12,7 +12,7 @@
 // Setup-Screen angezeigt, bis eine gültige URL konfiguriert ist.
 
 // F-012.6: Plattformspezifische AuthStore-Factory (conditional import)
-import 'auth_store_factory.dart';                         // ← NEU
+import 'auth_store_factory.dart'; // ← NEU
 
 import 'dart:async';
 import 'package:flutter/foundation.dart' show kIsWeb, visibleForTesting;
@@ -34,7 +34,6 @@ class LoginTimeoutException implements Exception {
 }
 
 class PocketBaseService implements SyncPocketBaseService {
-
   static const String _prefsKey = 'pocketbase_url';
 
   static final _logger = AppLogService.logger;
@@ -42,15 +41,36 @@ class PocketBaseService implements SyncPocketBaseService {
   // Singleton
   static PocketBaseService? _instance;
   factory PocketBaseService() => _instance ??= PocketBaseService._();
-  PocketBaseService._();
+  PocketBaseService._({
+    PocketBase Function(String url)? reauthenticationClientFactory,
+  }) : _reauthenticationClientFactory =
+            reauthenticationClientFactory ?? PocketBase.new;
 
   /// Nur für Tests — ermöglicht Subclassing für Fakes.
   /// Umgeht den Singleton-Factory-Konstruktor.
   @visibleForTesting
-  PocketBaseService.testable();
+  PocketBaseService.testable({
+    PocketBase Function(String url)? reauthenticationClientFactory,
+  }) : _reauthenticationClientFactory =
+            reauthenticationClientFactory ?? PocketBase.new;
 
-  PocketBase? _client;
-  String _currentUrl = '';
+  PocketBase? _clientValue;
+  String _currentUrlValue = '';
+  int _connectionGeneration = 0;
+
+  PocketBase? get _client => _clientValue;
+  set _client(PocketBase? value) {
+    if (!identical(_clientValue, value)) _connectionGeneration++;
+    _clientValue = value;
+  }
+
+  String get _currentUrl => _currentUrlValue;
+  set _currentUrl(String value) {
+    if (_currentUrlValue != value) _connectionGeneration++;
+    _currentUrlValue = value;
+  }
+
+  final PocketBase Function(String url) _reauthenticationClientFactory;
 
   // FIX: Separates Flag — der Service kann initialisiert sein,
   // auch wenn kein Client existiert (weil keine URL konfiguriert ist).
@@ -82,7 +102,7 @@ class PocketBaseService implements SyncPocketBaseService {
 
   /// Prüft ob der Service initialisiert ist (unabhängig davon ob eine URL
   /// konfiguriert ist).
- 
+
   bool get isInitialized => _initialized;
 
   /// Prüft ob ein funktionsfähiger Client vorhanden ist.
@@ -108,8 +128,6 @@ class PocketBaseService implements SyncPocketBaseService {
   ///
   /// Mehrfache parallele Aufrufe sind sicher — nur eine Initialisierung
   /// wird durchgeführt.
-
-
 
   Future<void> initialize() async {
     // Bereits vollständig initialisiert
@@ -164,9 +182,8 @@ class PocketBaseService implements SyncPocketBaseService {
       // URL prüfen und Client erstellen
       if (resolvedUrl.isNotEmpty) {
         if (_isValidUrl(resolvedUrl) || (kIsWeb && resolvedUrl == '/api')) {
-          _currentUrl = resolvedUrl == '/api'
-              ? resolvedUrl
-              : _normalizeUrl(resolvedUrl);
+          _currentUrl =
+              resolvedUrl == '/api' ? resolvedUrl : _normalizeUrl(resolvedUrl);
           // NACHHER — F-012.6
           _client = await _createClient(_currentUrl);
           _logger.i('✅ PocketBase Client initialisiert: $_currentUrl');
@@ -404,6 +421,71 @@ class PocketBaseService implements SyncPocketBaseService {
     }
   }
 
+  /// Prüft das Passwort für das aktuell angemeldete Konto, ohne den
+  /// AuthStore der laufenden App-Sitzung zu verändern.
+  Future<bool> reauthenticateCurrentUser(String password) async {
+    final activeClient = _client;
+    final activeStore = activeClient?.authStore;
+    final activeRecord = activeStore?.record;
+    final userId = activeRecord?.id;
+    final email = activeRecord?.getStringValue('email');
+    final collectionId = activeRecord?.collectionId;
+    final serverUrl = _currentUrl;
+    final clientBaseUrl = activeClient?.baseURL;
+    final connectionGeneration = _connectionGeneration;
+    if (activeClient == null ||
+        activeStore == null ||
+        activeStore.token.isEmpty ||
+        userId == null ||
+        userId.isEmpty ||
+        email == null ||
+        email.isEmpty ||
+        password.isEmpty ||
+        serverUrl.isEmpty) {
+      return false;
+    }
+
+    bool sameIdentity(String token, RecordModel? record) =>
+        token.isNotEmpty &&
+        record?.id == userId &&
+        record?.collectionId == collectionId &&
+        record?.getStringValue('email') == email;
+
+    var identityChanged = false;
+    final subscription = activeStore.onChange.listen((event) {
+      if (!sameIdentity(event.token, event.record)) identityChanged = true;
+    });
+    PocketBase? verificationClient;
+    try {
+      verificationClient = _reauthenticationClientFactory(serverUrl);
+      // Eine fehlerhafte Factory darf die aktive Sitzung nicht überschreiben.
+      if (identical(verificationClient, activeClient) ||
+          identical(verificationClient.authStore, activeStore)) {
+        verificationClient = null;
+        return false;
+      }
+      await verificationClient
+          .collection('users')
+          .authWithPassword(email, password)
+          .timeout(AppConfig.loginTimeout);
+      return identical(_client, activeClient) &&
+          _currentUrl == serverUrl &&
+          activeClient.baseURL == clientBaseUrl &&
+          _connectionGeneration == connectionGeneration &&
+          identical(activeClient.authStore, activeStore) &&
+          !identityChanged &&
+          sameIdentity(activeStore.token, activeStore.record) &&
+          verificationClient.authStore.isValid &&
+          verificationClient.authStore.record?.id == userId;
+    } catch (_) {
+      // Zugangsdaten, Serverfehler und Timeout nicht protokollieren.
+      return false;
+    } finally {
+      unawaited(subscription.cancel());
+      verificationClient?.authStore.clear();
+    }
+  }
+
   /// Loggt den aktuellen Benutzer aus.
   void logout() {
     _client?.authStore.clear();
@@ -508,9 +590,18 @@ class PocketBaseService implements SyncPocketBaseService {
   // ---------------------------------------------------------------------------
 
   // ignore: use_setters_to_change_properties
-  static void overrideForTesting(PocketBase mock) {
-    _instance ??= PocketBaseService._();
+  static void overrideForTesting(
+    PocketBase mock, {
+    String url = 'http://fake',
+    PocketBase Function(String url)? reauthenticationClientFactory,
+  }) {
+    if (_instance == null || reauthenticationClientFactory != null) {
+      _instance = PocketBaseService.testable(
+        reauthenticationClientFactory: reauthenticationClientFactory,
+      );
+    }
     _instance!._client = mock;
+    _instance!._currentUrl = url;
     _instance!._initialized = true;
   }
 
@@ -522,6 +613,7 @@ class PocketBaseService implements SyncPocketBaseService {
     _instance = null;
   }
 }
+
 // F-012.6: Erstellt PocketBase-Client mit persistentem AuthStore.
 // Wird in initialize() und updateUrl() verwendet.
 Future<PocketBase> _createClient(String url) async {

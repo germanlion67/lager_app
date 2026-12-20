@@ -105,8 +105,10 @@ Die Lager_app folgt einem **Hybrid-Cloud-Modell** (Offline-First). Sie ist so ko
 | 1 | `ServerSetupScreen` | Keine PB-URL konfiguriert |
 | 2 | Lade-Spinner | Auth-Token wird geprüft (Auto-Login) |
 | 3 | `LoginScreen` | Nicht eingeloggt (außer `PB_DEV_MODE=1`) |
-| 4 | `AppLockScreen` | App gesperrt (Biometrie-Overlay über Haupt-App) |
-| 5 | `ArtikelListScreen` | Normalzustand |
+| 4 | `ArtikelListScreen` | Normalzustand |
+
+Unabhängig von der Home-Route liegt bei aktivierter Sperre `AppLockGate` über
+dem Navigator und seinen Dialogen; der vorhandene Routenstapel bleibt erhalten.
 
 ### 2.3 PocketBase URL — Prioritätskette
 
@@ -154,7 +156,10 @@ flutter run --dart-define=PB_DEV_MODE=1  # überspringt Login-Screen
 - Lifecycle: `WidgetsBindingObserver` → `onAppPaused()` / `onAppResumed()`
 - Verfügbarkeitsprüfung: `getAvailableBiometrics()` prüft eingerichtete biometrische Verfahren; die Prüfung wird nach Rückkehr aus den Systemeinstellungen aktualisiert
 - Probe-Auth: Die Aktivierung der App-Sperre erfordert erfolgreiche Geräteauthentifizierung; die Aktivierung der Biometrie eine erfolgreiche biometrische Authentifizierung. Abbruch und Fehler ändern die Einstellung nicht.
-- Die Sperre wird derzeit innerhalb der Home-Route angezeigt; navigatorweite Abschirmung und Persistenzfehler sind in Issue #83 offen. Geräteverhalten muss separat getestet werden.
+- `AppLockGate` schirmt den gesamten Navigator einschließlich offener Dialoge gegen Zeiger, Fokus und Semantik ab; sein eigener Navigator ermöglicht den Wiederherstellungsdialog. Ein neuer Sperrzyklus verwirft ausstehende Authentifizierungsversuche.
+- Alternativ prüft ein separater PocketBase-Client das Passwort online und akzeptiert nur die unverändert aktive Kontoidentität. Der AuthStore der App und lokale Daten bleiben unverändert. Ein abgelaufenes Token wird dabei nicht erneuert; danach kann eine normale Anmeldung für Backendzugriffe erforderlich sein.
+- In einer bereits entsperrten Sitzung benötigen Deaktivierung und Timeout-Änderung keine erneute Geräteauthentifizierung. Fehler beim Speichern werden angezeigt; der Service übernimmt Werte erst nach erfolgreichem Schreiben. Timeout-Schreibvorgänge werden serialisiert.
+- `SharedPreferences` kann seinen gemeinsamen Cache bereits vor einem fehlgeschlagenen Plattform-Schreibvorgang ändern; dieser Cache kann bis zum erneuten Laden vom persistenten Wert abweichen. Geräteverhalten und App-Umschalter-Vorschau müssen separat getestet werden.
 - Nur Native: `kIsWeb`-Guard in `main.dart`
 
 ---
