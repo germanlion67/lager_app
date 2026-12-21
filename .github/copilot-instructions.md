@@ -36,6 +36,16 @@
 ## WSL2, Ausführung und Tests
 
 - In WSL2 Flutter, Dart, Docker und gegebenenfalls MCP-Abhängigkeiten in der WSL-Umgebung prüfen. Das Backend kann vom Repository-Root mit `docker compose up -d` gestartet werden.
+- Die geteilte Copilot-MCP-Konfiguration liegt in `.mcp.json`. Auf jedem Rechner müssen `LAGER_APP_ROOT` (absoluter Pfad zum Repository-Root) und `SQLITETESTDBPATH` (absoluter Pfad zu einer isolierten SQLite-Testdatenbank) in der Umgebung des Copilot-Prozesses gesetzt sein. Die Werte unterscheiden sich je Rechner und gehören nicht in die versionierte Konfiguration. Die Testdatenbank muss lokal und getrennt von `server/pb_data/` sein.
+- Beispiel für Linux/WSL aus dem Repository-Root:
+  ```sh
+  export LAGER_APP_ROOT="$(git rev-parse --show-toplevel)"
+  export SQLITETESTDBPATH="$HOME/.local/share/lager_app/test.sqlite"
+  mkdir -p "$(dirname "$SQLITETESTDBPATH")"
+  code .
+  ```
+- Unter Windows PowerShell `LAGER_APP_ROOT` mit `git rev-parse --show-toplevel` und `SQLITETESTDBPATH` mit einem lokalen Pfad setzen, das Elternverzeichnis anlegen und VS Code aus dieser Sitzung starten. VS Code muss die gesetzten Variablen erben; gegebenenfalls zuvor alle VS-Code-Fenster schließen.
+- `.vscode/mcp.json` verwendet das ältere VS-Code-Format und bleibt leer, damit Copilot die Server nicht doppelt bzw. mit einer zweiten Konfiguration lädt. Neue oder gemeinsame MCP-Server nur in `.mcp.json` pflegen.
 - Flutter-Befehle im Verzeichnis `app/` ausführen, zunächst gegebenenfalls `flutter pub get`. Für den dokumentierten WSL2-Webserver `flutter run -d web-server --web-port 8888 --web-hostname 0.0.0.0` verwenden; der Port 8888 ist für diesen Entwicklungsmodus vorgesehen. `0.0.0.0` macht den Server auf erreichbaren Netzwerkschnittstellen zugänglich.
 - Ports nicht verwechseln: 8888 Flutter-Webserver, 8081 Docker-Web-Frontend, 8080 PocketBase. Ein vorhandenes VS-Code-Startprofil kann abweichende Werte enthalten; tatsächliche Konfiguration prüfen. Auf einem Smartphone verweist `localhost` auf das Smartphone, nicht auf den Entwicklungsrechner.
 - Nach Änderungen passende Tests aus `app/` ausführen, insbesondere `flutter analyze` und `flutter test` bzw. gezielte Tests; nicht ausgeführte Prüfungen und Gründe angeben. Bei plattformspezifischen Änderungen die betroffenen Plattformen berücksichtigen.

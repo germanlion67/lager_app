@@ -1,0 +1,71 @@
+{
+	"mcpServers": {
+		"dart-flutter": {
+			"type": "stdio",
+			"command": "dart",
+			"args": [
+				"mcp-server"
+			],
+			"tools": [
+				"*"
+			]
+		},
+		"filesystem": {
+			"type": "stdio",
+			"command": "npx",
+			"args": [
+				"-y",
+				"@modelcontextprotocol/server-filesystem@2.5.0",
+				"--read-only",
+				"--confine-roots",
+				"${LAGER_APP_ROOT}/docs",
+				"${LAGER_APP_ROOT}/app/lib",
+				"${LAGER_APP_ROOT}/app/test",
+				"${LAGER_APP_ROOT}/server/pb_migrations"
+			],
+			"tools": [
+				"*"
+			]
+		},
+		"git": {
+			"type": "stdio",
+			"command": "uvx",
+			"args": [
+				"mcp-server-git==2026.12.18",
+				"--repository",
+				"${LAGER_APP_ROOT}"
+			],
+			"tools": [
+				"*"
+			]
+		},
+		"github": {
+			"type": "http",
+			"url": "https://api.githubcopilot.com/mcp/",
+			"tools": [
+				"*"
+			],
+			"headers": {
+				"X-MCP-Readonly": "true"
+			}
+		},
+		"sqlite-test": {
+			"type": "stdio",
+			"command": "uvx",
+			"args": [
+				"--from",
+				"mcp-server-sqlite==2025.4.25",
+				"--with",
+				"mcp==1.9.4",
+				"--with",
+				"pydantic==2.11.7",
+				"mcp-server-sqlite",
+				"--db-path",
+				"${SQLITETESTDBPATH}"
+			],
+			"tools": [
+				"*"
+			]
+		}
+	}
+}
