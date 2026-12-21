@@ -61,7 +61,8 @@ Sie unterstützt insbesondere:
 - `config.js` ist explizit vom `@static`-Matcher ausgenommen (`not path /config.js`)
 
 ## Aktueller Versionskontext
-- `pubspec.yaml`: **1.0.7+94**
+- App-Version und Buildnummer: ausschließlich `app/pubspec.yaml`; historische
+  Versionsangaben in Changelog und Historie bleiben unverändert
 - Offene Punkte und Roadmap: **`docs/OPTIMIZATIONS.md`**
 - Genaue Teststände: **`docs/TESTING.md`**
 - Branch: **main**
@@ -715,4 +716,4 @@ Diese `prompt.txt` soll vor allem:
 
 ---
 
-[Zur README](README.md) · [Architektur](docs/ARCHITECTURE.md) · [Datenbank](docs/DATABASE.md) · [Sync](docs/SYNC.md) · [Testing](docs/TESTING.md) · [Optimizations](docs/OPTIMIZATIONS.md) · [Logger](docs/LOGGER.md) · [Changelog](CHANGELOG.md)
+[Zur README](../README.md) · [Architektur](ARCHITECTURE.md) · [Datenbank](DATABASE.md) · [Sync](SYNC.md) · [Testing](TESTING.md) · [Optimizations](OPTIMIZATIONS.md) · [Logger](LOGGER.md) · [Changelog](../CHANGELOG.md)

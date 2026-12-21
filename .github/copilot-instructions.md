@@ -5,6 +5,7 @@
 - Beantworte Fragen und dokumentiere Änderungen bevorzugt auf Deutsch. Analysiere vor Änderungen den betroffenen Code, die Tests und die einschlägige Fachdokumentation; übernimm bestehende Konventionen.
 - Bei Widersprüchen haben aktueller Code und aktuelle Tests Vorrang vor konsolidierter Fachdokumentation, Roadmap und historischen Einträgen. Dokumentierte, aber nicht verifizierte Aussagen als solche kennzeichnen; keine Test- oder Implementierungsstände erfinden.
 - Versionsnummern und Abhängigkeiten aus `app/pubspec.yaml`, Lockdateien, Dockerfiles und der tatsächlich verwendeten Toolchain ermitteln, nicht aus älteren Dokumentationsständen übernehmen.
+- Die aktuelle App-Version und Buildnummer ausschließlich in `app/pubspec.yaml` pflegen; aktuelle Dokumentation verweist darauf statt den Wert zu duplizieren. Historische Release-Angaben und ausdrücklich gekennzeichnete Beispiele bleiben erhalten.
 - Änderungen möglichst klein und plattformübergreifend halten; keine bestehenden Daten, Konfigurationen oder unbeteiligten Änderungen überschreiben.
 
 ## Architektur und Tech-Stack

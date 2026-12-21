@@ -162,7 +162,7 @@ Die Bibliothek wird einmalig je State-Instanz gecacht.
 
 ---
 
-### app/test/ — Tests (36 ausführbare Testdateien + 5 Hilfsdateien)
+### app/test/ — Tests
 
 > Testdateien, Hilfsdateien und der lokale Aufruf sind in 🧪 **[TESTING.md](TESTING.md)** dokumentiert.
 

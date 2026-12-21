@@ -1,8 +1,9 @@
 # 🧪 Tests – Übersicht & lokaler Aufruf
 
-Dieses Dokument beschreibt alle automatisierten Tests der **Lager_app**, ihre Zielsetzung und wie sie lokal ausgeführt werden.
+Dieses Dokument gibt eine Übersicht über die automatisierten Tests der **Lager_app**
+und ihren lokalen Aufruf. Maßgeblich für Umfang und Verhalten sind die Testdateien.
 
-**Version:** 1.0.7+94 | **Zuletzt aktualisiert:** 21.07.2026
+**App-Version:** siehe [`app/pubspec.yaml`](../app/pubspec.yaml)
 
 ---
 
@@ -16,16 +17,13 @@ flutter test
 
 > 💡 Beim ersten Aufruf einmalig `flutter pub get` ausführen.
 >
-> Die aktuelle Testbasis im Repository umfasst **36 ausführbare Testdateien**
-> plus **5 Hilfsdateien**. Die Zahlen in der Tabelle unten basieren auf den im
-> Quelltext vorhandenen `test()`-/`testWidgets()`-Definitionen.
+> Die Tabelle ist eine statische Bestandsaufnahme vom 21.12.2026. Ihre Zahlen
+> zählen `test()`-/`testWidgets()`-Aufrufstellen, nicht tatsächlich ausgeführte
+> Tests: Schleifen, bedingte Tests und Skips können das Laufergebnis verändern.
 >
 > CI verwendet `flutter test`; der Release-Workflow nutzt
 > `flutter test --exclude-tags performance`.
 
-F-011.7 Detail/List/Erfassen-Tests: 24 + 15 + 11 = 50 Widget-Tests grün nach
-Master-Detail-Refactoring (ArtikelDetailContent-Extraktion, Scaffold-Wrapper mit
-ValueNotifier-Rebuild, _ladeAnhangCount try/catch).
 ---
 
 ## 📋 Testübersicht
@@ -36,13 +34,14 @@ ValueNotifier-Rebuild, _ladeAnhangCount try/catch).
 | `test/models/artikel_model_test.dart` | Unit | 94 | O-002 / T-001 |
 | `test/models/attachment_model_test.dart` | Unit | 38 | O-002 |
 | `test/models/nextcloud_credentials_test.dart` | Unit | 4 | — |
-| `test/services/app_lock_service_test.dart` | Unit | 13 | O-011 |
-| `test/services/artikel_db_service_test.dart` | Integration | 117 | O-002 / T-001 |
+| `test/services/app_lock_service_test.dart` | Unit | 18 | O-011 |
+| `test/services/artikel_db_service_test.dart` | Integration | 118 | O-002 / T-001 |
 | `test/services/artikel_db_service_test_helper.dart` | Test-Helper | — | ArtikelDbService-Testdaten & Fixtures |
 | `test/services/artikel_export_service_test.dart` | Unit + Widget | 2 | — |
 | `test/services/artikel_import_service_test.dart` | Unit | 4 | — |
 | `test/services/app_log_service_test.dart` | Unit | 14 | — |
 | `test/services/attachment_service_test.dart` | Unit | 35 | T-005 |
+| `test/services/auth_store_factory_native_test.dart` | Unit | 3 | Native Auth-Sitzung und Migration |
 | `test/services/backup_status_service_test.dart` | Unit | 15 | — |
 | `test/services/backup_status_test.dart` | Unit | 23 | T-006 |
 | `test/services/connectivity_service_test.dart` | Unit | 14 | T-012 |
@@ -52,36 +51,43 @@ ValueNotifier-Rebuild, _ladeAnhangCount try/catch).
 | `test/services/nextcloud_listfiles_test.dart` | Unit | 1 | — |
 | `test/services/pocketbase_sync_service_test.dart` | Unit | 66 | T-002 |
 | `test/services/pocketbase_sync_service_conflict_test.dart` | Unit | 7 | T-008 / T-001 |
-| `test/services/pocketbase_service_test.dart` | Unit | 56 | T-012 |
-| `test/services/settings_controller_test.dart` | Unit | 15 | O-010 / T-009 |
+| `test/services/pocketbase_service_test.dart` | Unit | 61 | T-012 |
+| `test/services/settings_controller_test.dart` | Unit | 19 | O-010 / T-009 |
 | `test/services/sync_orchestrator_test.dart` | Unit | 13 | T-008 |
 | `test/services/sync_status_provider_test.dart` | Unit | 6 | K-006 |
 | `test/services/tag_service_test.dart` | Unit | 43 | — |
 | `test/utils/attachment_utils_test.dart` | Unit | 43 | — |
 | `test/utils/image_processing_utils_test.dart` | Unit | 30 | O-002 |
 | `test/utils/uuid_generator_test.dart` | Unit | 23 | O-002 |
+| `test/widgets/app_lock_gate_test.dart` | Widget | 5 | Navigator-Schutz und Wiederherstellung |
+| `test/widgets/app_lock_screen_test.dart` | Widget | 14 | Geräteauthentifizierung und Fallback |
 | `test/widgets/artikel_detail_screen_test.dart` | Widget | 24 | O-006 / F-011.7 |
 | `test/widgets/artikel_erfassen_test.dart` | Widget | 11 | O-006 |
-| `test/widgets/artikel_list_screen_test.dart` | Widget | 15 | O-009 |
+| `test/widgets/artikel_list_screen_test.dart` | Widget | 16 | O-009 |
 | `test/widgets/login_screen_test.dart` | Widget | 1 | — |
 | `test/widgets/merge_dialog_test.dart` | Widget | 18 | T-004 |
 | `test/widgets/server_setup_screen_test.dart` | Widget | 3 | — |
+| `test/widgets/settings_app_lock_test.dart` | Widget | 12 | App-Lock-Einstellungen |
+| `test/widgets/settings_app_version_test.dart` | Widget | 1 | Versionsanzeige |
 | `test/performance/import_500_smoke_test.dart` | Performance | 1 | T-007 |
+| `test/helpers/app_lock_preferences_store.dart` | Test-Helper | — | App-Lock-Einstellungen |
 | `test/helpers/fake_sync_status_provider.dart` | Test-Helper | — | K-006 |
 | `test/helpers/no_op_nextcloud_service.dart` | Test-Helper | — | O-006 |
 | `test/mocks/sync_service_mocks.dart` | Test-Helper | — | T-001 |
 | `test/mocks/sync_service_mocks.mocks.dart` | Generated Mock | — | T-001 |
-| **Gesamt (statisch gezählte Testdefinitionen)** |  | **858** |  |
 
-> Hinweis: Die Dateisummen dienen der Übersicht und können sich bei Testumbauten
-> ändern. Maßgeblich für den tatsächlichen Lauf bleibt die Ausgabe von
-> `flutter test` in der jeweils verwendeten Flutter-Version.
+> Maßgeblich für das tatsächliche Ergebnis bleibt die Ausgabe von `flutter test`
+> in der jeweils verwendeten Flutter-Version.
 
 ---
 
 ## 🔬 Test-Beschreibungen
 
-### `/services/pocketbase_service_test.dart` — T-012 (56 Tests)
+Die folgenden detaillierten Gruppen- und Mengenangaben beschreiben den
+dokumentierten Stand vom 21.07.2026 und sind nicht vollständig aktuell.
+Neuere Testfälle sind in den jeweiligen Testdateien zu finden.
+
+### `/services/pocketbase_service_test.dart` — T-012 (historischer Stand)
 
 #### Strategie
 `PocketBaseService.testable()` + manuelle Fakes
@@ -714,10 +720,10 @@ flutter test test/widgets/artikel_detail_screen_test.dart
 - `sqflite_common_ffi` In-Memory-DB via `injectDatabase()`
 - `NoOpNextcloudService` — Timer-freier Test-Double via `NextcloudServiceInterface`
 - `initialArtikel: []` — überspringt async DB-Load, `_isLoading` sofort `false`
-- `pump()` reicht — kein `pumpAndSettle()`, kein `runAsync()`, kein Timer-Workaround
-- `syncStatusProvider: FakeSyncStatusProvider` für Sync-UI-Tests
-- Test-Viewport ist 1080px breit → Mobile-Modus → kein Master-Detail-Layout
-  (Desktop-Master-Detail wird bei ≥1024px aktiviert, benötigt dedizierte Tests)
+- Der Screen wird mit `pumpAndSettle()` aufgebaut.
+- `NoOpNextcloudService` wird als `syncStatusProvider` übergeben.
+- Test-Viewport: 1080 physische Pixel bei Geräte-Pixelverhältnis 1, also
+  1080 logische Pixel. Damit wird der Desktop-Breakpoint erreicht.
 
 
 | Gruppe | Tests | Was wird geprüft |
@@ -743,9 +749,8 @@ flutter test test/widgets/artikel_list_screen_test.dart
 
 ### Offene Test-Lücke: Desktop Master-Detail (F-011.7)
 
-Die bestehenden Widget-Tests für `ArtikelListScreen` laufen mit einem Viewport < 1024px
-und testen daher nur den Mobile-Modus. Dedizierte Tests für das Desktop-Master-Detail-Layout
-(≥1024px Viewport) sind noch nicht vorhanden.
+Die bestehenden Widget-Tests für `ArtikelListScreen` verwenden einen
+Desktop-Viewport, prüfen aber nicht alle Abläufe des Master-Detail-Layouts.
 
 **Empfohlene zukünftige Testfälle:**
 - Viewport ≥1024px → Master-Detail-Layout wird angezeigt
@@ -862,6 +867,7 @@ Für den Release-Stand **0.9.3** gelten insbesondere **T-001.7 bis T-001.12** fa
 | Datei | Beschreibung | Verwendet in |
 | :-- | :-- | :-- |
 | `fake_sync_status_provider.dart` | Test-Double für `SyncStatusProvider` — emittiert kontrollierte Sync-Events | `sync_status_provider_test.dart`, Sync-UI-Tests |
+| `app_lock_preferences_store.dart` | Test-Store für App-Lock-Einstellungen | App-Lock-Service- und Widget-Tests |
 | `no_op_nextcloud_service.dart` | Timer-freier Test-Double via `NextcloudServiceInterface` | `artikel_list_screen_test.dart` |
 | `artikel_db_service_test_helper.dart` | Wiederverwendbarer In-Memory-DB-Setup für `ArtikelDbService`-Tests | `artikel_db_service_test.dart` |
 

@@ -734,7 +734,12 @@ Außerhalb von Web:
 
 Aktuell startet `main.dart` periodische Synchronisation mit:
 - `Timer.periodic(...)`
-- Standardintervall: 15 Minuten
+- Standardintervall: 15 Minuten; wählbar sind eine, fünf oder 15 Minuten sowie
+  „nur manuell“
+
+Der Timer läuft im App-Prozess und ist kein unabhängiger Betriebssystem-Worker.
+Bei angehaltener oder vollständig beendeter App ist kein weiterer automatischer
+Abgleich garantiert.
 
 Vor dem periodischen Lauf wird geprüft:
 - kein Web
@@ -743,7 +748,7 @@ Vor dem periodischen Lauf wird geprüft:
 - falls `wifi_only_sync == true`: WLAN-Verbindung nötig
 
 ## Ziel
-Schonender und kontrollierter Hintergrundabgleich.
+Schonender und kontrollierter periodischer Abgleich während der App-Laufzeit.
 
 ---
 

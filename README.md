@@ -13,6 +13,10 @@ Gebaut mit **Flutter** für maximale Portabilität und **PocketBase** als schlan
 
 **Technologien:** Flutter · PocketBase · Docker
 
+Die aktuelle App-Version und Buildnummer stehen ausschließlich in
+[`app/pubspec.yaml`](app/pubspec.yaml). Versionsangaben im Changelog und in der
+Historie dokumentieren frühere Stände.
+
 ---
 
 ## 🚀 Auf einen Blick
@@ -20,7 +24,7 @@ Gebaut mit **Flutter** für maximale Portabilität und **PocketBase** als schlan
 Die **Lager_app** ist eine **Offline-First**-Lösung.  
 Sie bietet die Geschwindigkeit einer lokalen App mit der Sicherheit einer zentralen Datenbank.
 
-- 📱 **Mobile (Android):** Lokale SQLite-Datenbank, automatischer Hintergrund-Sync
+- 📱 **Mobile (Android):** Lokale SQLite-Datenbank, periodischer Sync während die App läuft
 - 🖥️ **Desktop (Linux/Windows):** Native Performance mit lokaler Datenhaltung
 - 🌐 **Web (Docker):** Direkter Zugriff auf die Cloud-Daten ohne Installation
 
@@ -51,6 +55,9 @@ Die Lager_app arbeitet nach dem **Offline-First-Prinzip**:
 - Konflikte werden erkannt statt still überschrieben
 - bewusste Entscheidungen wie „lokal behalten“ oder „Remote übernehmen“ bleiben geschützt
 - Bilder werden separat und bandbreitenschonend abgeglichen
+
+Anhänge werden direkt in PocketBase verwaltet und sind nicht Teil des lokalen
+Offline-Artikel-Syncs.
 
 ### Was das in der Praxis bedeutet
 - **schnelle lokale Nutzung** auf Mobile und Desktop
@@ -185,7 +192,6 @@ Um die Übersichtlichkeit zu wahren, ist die Dokumentation modular aufgebaut.
 
 ### 🏗️ Entwicklung & Architektur
 - 📐 **[ARCHITECTURE.md](docs/ARCHITECTURE.md):** Projektstruktur, Datenmodell und Design-Entscheidungen
-- 🧭 **[CSHARP_KONVERTIERUNG_ANALYSE.md](docs/CSHARP_KONVERTIERUNG_ANALYSE.md):** Machbarkeit, Risiken und Ablaufplan für eine C#-Migration
 - 🗄️ **[DATABASE.md](docs/DATABASE.md):** Datenbank-Design, Sync-Logik, Bild- und Dokumenten-Synchronisation
 - 🎨 **[THEMING.md](docs/THEMING.md):** Infos zu AppConfig, AppTheme und Design-Tokens
 - 📝 **[LOGGER.md](docs/LOGGER.md):** Details zum integrierten Logging-System

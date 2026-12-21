@@ -78,11 +78,15 @@ Die Lager_app folgt einem **Hybrid-Cloud-Modell** (Offline-First). Sie ist so ko
 | **Frontend** | Flutter Native | Flutter Native | Flutter Web (SPA) |
 | **Lokale DB** | SQLite (`sqflite`) | SQLite (FFI) | Keine (Direktzugriff) |
 | **Dateisystem** | Pfad-basiert (Images, Docs) | Pfad-basiert (Images, Docs) | Browser Blob/Memory |
-| **Sync-Logik** | Hintergrund-Worker (15 min) | Timer-basiert (15 min) | Nicht erforderlich |
+| **Sync-Logik** | App-Timer (Standard: 15 min) | App-Timer (Standard: 15 min) | Nicht erforderlich |
 | **Kamera/Scanner** | `image_picker`, `mobile_scanner` | Nicht verfügbar | Nicht verfügbar |
 | **App-Lock** | `local_auth` (Biometrie + PIN) | Nicht verfügbar | Nicht verfügbar |
 | **Logging** | Datei + Konsole | Datei + Konsole | Nur Konsole |
 | **Runtime-Config** | `--dart-define` / `SharedPreferences` | `--dart-define` / `SharedPreferences` | `window.ENV_CONFIG` (Caddy) |
+
+Der native periodische Sync läuft im App-Prozess; das Intervall ist konfigurierbar
+und kann deaktiviert werden. Bei angehaltener oder vom Betriebssystem beendeter
+App ist kein weiterer automatischer Sync garantiert.
 
 ---
 
@@ -781,7 +785,7 @@ Der Artikel-Detail-Screen enthält einen dedizierten **Dokumente-Tab** für Uplo
 
 ## 19. Wartungs-Notiz
 
-> **Zuletzt aktualisiert:** P-008/P-009 / 1.0.7+94 (2026-07-21)
+> **Historischer Dokumentationsstand:** P-008/P-009 / 1.0.7+94 (2026-07-21)
 > P-008: PocketBase Thumbnails `60x60`, `400x400`, `1200x1200` aktiviert.
 > P-009: Brotli in Caddy ergänzt, `--pwa-strategy=none` in Dockerfile + CI nachgezogen.
 > `webdav_client` aus `pubspec.yaml` entfernt

@@ -230,13 +230,21 @@ Dateianhänge pro Artikel. Diese werden in PocketBase verwaltet.
 | `deleted` | BOOL | ❌ | Soft-Delete Flag |
 | `updated_at` | NUMBER | ❌ | Sync-Timestamp |
 
-**Erlaubte MIME-Types:**  
+**MIME-Typen für Uploads über die App:**
+
 `image/png`, `image/jpeg`, `image/webp`, `application/pdf`,  
 `application/msword`, `application/vnd.openxmlformats-officedocument.wordprocessingml.document`,  
 `application/vnd.ms-excel`, `application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`,  
 `text/plain`, `text/csv`
 
-**Limits:** Max 20 Anhänge pro Artikel, max 10 MB pro Datei.  
+Das PocketBase-Dateifeld erlaubt zusätzlich `image/gif`, `image/tiff` und
+`image/bmp`; die App-Validierung lässt diese Typen nicht zu.
+
+**Limits:** Die App begrenzt Uploads auf 20 Anhänge pro Artikel. Die Anzahl wird
+vor dem Upload clientseitig geprüft; die PocketBase-Migration erzwingt diese
+Grenze nicht serverseitig. Pro Datei gelten auf Client und Server maximal
+10 MiB (10.485.760 Bytes).
+
 **API-Regeln:** Auth-pflichtig seit v0.7.3. Seit M-014 (`1.0.4+86`) gelten für
 `createRule`/`updateRule`/`deleteRule` zusätzlich Readonly-Guards:
 `@request.auth.id != "" && @request.auth.record.role != "readonly"`.
@@ -539,7 +547,7 @@ Anhänge werden **fachlich getrennt** von der SQLite-basierten Artikel-Synchroni
 
 ---
 
-> **Zuletzt aktualisiert:** P-008 / 1.0.7+94 (2026-07-21)  
+> **Historischer Dokumentationsstand:** P-008 / 1.0.7+94 (2026-07-21)
 > P-008: PocketBase `artikel.bild`-Feld Thumbnails konfiguriert (`60x60`, `400x400`, `1200x1200` via Migration `1786000000_updated_artikel_thumbs_p008.js`).  
 > `pbThumbGroesseDetail` und `pbThumbGroesseVollbild` in AppConfig ergänzt. Detail-Fallback + Vollbild-URL auf Thumb-Größen umgestellt.  
 > Teststand: 1016 Tests grün.

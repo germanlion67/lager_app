@@ -1,19 +1,19 @@
 # 🏷️ Image-Tagging-Strategie — Lager_app  
 
-**Letzte Aktualisierung:** 2026-07-11  
 **Geprüft gegen:** ci.yml, docker-build-push_manuell.yml, release.yml, docker-compose.prod.yml  
 
 ---
 
 ## Übersicht  
 
-Docker-Images wird über ein GitHub Actions Workflows gebaut und in der  
-GitHub Container Registry (GHCR) veröffentlicht. Der Workflow ist **nicht automatisch  
-verknüpft** — der Docker-Build muss nach einem Release manuell ausgelöst werden.  
+Der manuell gestartete Release-Workflow baut und veröffentlicht Web- und
+PocketBase-Images selbst. Der separate manuelle Docker-Workflow kann zusätzlich
+Images für einen gewählten Git-Ref bauen.
 
-> ⚠️ **Wichtig:** Flutter verwendet aktuell `version: 1.0.0+78` in `pubspec.yaml`.  
-> Das `+78` (Build-Nummer) ist **kein gültiges Docker-Tag-Zeichen** (`+` ist verboten).  
-> Docker-Tags verwenden daher nur `1.0.0` — ohne `v`-Präfix, ohne Build-Nummer.  
+Die aktuelle App-Version und Buildnummer stehen in
+[`app/pubspec.yaml`](../app/pubspec.yaml). Die folgenden Versionen sind Beispiele.
+Das `+` der Flutter-Buildnummer ist kein gültiges Docker-Tag-Zeichen; Release-
+Image-Tags werden aus dem Git-Tag ohne `v`-Präfix und Buildnummer abgeleitet.
 
 ---
 
@@ -30,8 +30,8 @@ verknüpft** — der Docker-Build muss nach einem Release manuell ausgelöst wer
 
 ### Wie Tags entstehen  
 
-Tags werden durch `docker/metadata-action` im Workflow `docker-build-push_manuell.yml` generiert.  
-Das Ergebnis hängt davon ab, **wie und von wo** der Workflow ausgelöst wird:  
+Tags werden durch `docker/metadata-action` generiert. Die beiden Workflows
+verwenden unterschiedliche Eingaben und Regeln:
 
 #### Auslösung via `workflow_dispatch` auf einem Branch  
 Branch: harding/v1.0.0  
@@ -41,21 +41,28 @@ Branch: main
 → Tag: main  
 → Tag: latest (nur auf Default-Branch)  
 
-#### Auslösung nach Git-Tag (z.B. nach release.yml)  
+#### Release-Workflow
+Der Release-Workflow erstellt den Git-Tag aus der geprüften Version und baut
+beide Images anhand dieses Tags:
+
 Git-Tag: v1.0.0  
 → Tag: 1.0.0 (semver, ohne "v")  
 → Tag: 1.0 (major.minor)  
 → Tag: 1 (major)  
-→ Tag: latest (nur wenn Default-Branch)  
+→ Tag: latest (im Release-Workflow immer gesetzt)
+
+Der separate Docker-Workflow erzeugt Semver-Tags nur bei Ausführung auf einem
+passenden Git-Tag-Ref; bei Ausführung auf `main` entstehen stattdessen `main`
+und `latest`.
 
 ### Vollständige Tag-Tabelle  
 
 | Tag-Format | Beispiel | Wann erzeugt | Verwendung |  
 |---|---|---|---|  
-| `<major>.<minor>.<patch>` | `1.0.0` | Git-Tag vorhanden + docker-build-push_manuell.yml ausgeführt | **Empfohlen für Produktion** |  
-| `<major>.<minor>` | `1.0` | Git-Tag vorhanden | Rolling Patch-Updates |  
-| `<major>` | `1` | Git-Tag vorhanden | Rolling Minor/Patch-Updates |  
-| `latest` | `latest` | Nur auf Default-Branch (main) | Nur für Dev/Test |  
+| `<major>.<minor>.<patch>` | `1.0.0` | Release-Workflow oder manueller Docker-Workflow auf passendem Git-Tag | **Empfohlen für Produktion** |
+| `<major>.<minor>` | `1.0` | Release-Workflow oder manueller Docker-Workflow auf passendem Git-Tag | Rolling Patch-Updates |
+| `<major>` | `1` | Release-Workflow oder manueller Docker-Workflow auf passendem Git-Tag | Rolling Minor/Patch-Updates |
+| `latest` | `latest` | Jeder Release; beim separaten Docker-Workflow nur auf dem Default-Branch | Veränderlicher Tag |
 | `<branch-name>` | `harding-v1.0.0` | workflow_dispatch auf Branch | Branch-Testing |  
 
 > ℹ️ **Kein SHA-Tag:** Die aktuelle Konfiguration erzeugt keinen `<branch>-<sha>`-Tag.  
@@ -84,8 +91,9 @@ Git-Tag: v1.0.0
 │ ├── build-android │
 │ ├── build-windows │
 │ ├── build-linux │
+│ ├── build-docker-web + build-docker-pocketbase → GHCR │
 │ └── create-release → GitHub Release + Release Notes │
-│ ⚠️ Kein Docker-Build, kein Image-Push │
+│ create-release wartet auch auf beide Docker-Builds │
 └─────────────────────────────────────────────────────────────┘
 ````
 
@@ -95,7 +103,7 @@ Git-Tag: v1.0.0
 │ Trigger: workflow_dispatch (manuell, separat!) │
 │ ├── build-and-push-web → ghcr.io lager_app_web │
 │ └── build-and-push-pocketbase → ghcr.io lager_app_pocketbase │
-│ ✅ Einziger Workflow der Images nach ghcr.io pusht │
+│ ℹ️ Separater Docker-Build für den gewählten Git-Ref │
 └─────────────────────────────────────────────────────────────┘
 ````
 
@@ -119,25 +127,27 @@ Git-Tag: v1.0.0
 
 # Schritt 2: release.yml manuell auslösen
 # GitHub → Actions → "Release - Build and Deploy" → Run workflow
-# Version eingeben: 1.0.0
+# Beispiel: Version 1.0.0 eingeben, passend zu app/pubspec.yaml
 # → Git-Tag v1.0.0 wird erstellt
 # → GitHub Release mit APK/Windows/Linux wird erstellt
-# → KEIN Docker-Image wird gebaut
-
-# Schritt 3: docker-build-push_manuell.yml manuell auslösen
-# GitHub → Actions → "Build and Push Docker Images" → Run workflow
-# Auf main ausführen (damit "latest" gesetzt wird)
+# → Web- und PocketBase-Images werden gebaut und gepusht
 # → ghcr.io/germanlion67/lager_app_web:1.0.0
 # → ghcr.io/germanlion67/lager_app_web:1.0
 # → ghcr.io/germanlion67/lager_app_web:1
 # → ghcr.io/germanlion67/lager_app_web:latest
 
-# Schritt 4: Image verifizieren
+# Schritt 3: Image verifizieren
 docker pull ghcr.io/germanlion67/lager_app_web:1.0.0
 
-# Schritt 5: Portainer Stack aktualisieren
+# Schritt 4: Portainer Stack aktualisieren
 # VERSION=1.0.0 in .env.production setzen → Pull and redeploy
 ```
+
+Der separate Workflow `docker-build-push_manuell.yml` ist dafür nicht nötig.
+Er kann bei Bedarf unabhängig für einen Branch oder Tag gestartet werden.
+Der Release-Tag wird vor den Tests erstellt; bei späterem Fehler können bereits
+Images veröffentlicht sein. Hinweise zum Wiederanlauf stehen in
+[how_do_Release_Workflow.md](../.github/how_do_Release_Workflow.md).
 
 ---
 
@@ -145,11 +155,11 @@ docker pull ghcr.io/germanlion67/lager_app_web:1.0.0
 
 ### Voraussetzung: .env.production
 
-```yaml
+```dotenv
 # .env.production
-DOCKER_REGISTRY: ghcr.io
-DOCKER_USERNAME: germanlion67
-VERSION: 1.0.0
+DOCKER_REGISTRY=ghcr.io
+DOCKER_USERNAME=germanlion67
+VERSION=1.0.0
 
 POCKETBASE_URL=https://api.deine-domain.de
 PB_ADMIN_EMAIL=admin@deine-domain.de
@@ -163,6 +173,8 @@ BACKUP_NOTIFY=none
 TZ=Europe/Berlin
 ```
 
+In `docker-compose.prod.yml` steuert `VERSION` das Web-Image; PocketBase
+verwendet dort unabhängig davon den Tag `latest`.
 
 ### Stack starten
 
@@ -193,8 +205,8 @@ Nginx Proxy Manager  :80 / :443   ← Einziger öffentlicher Eingang
 # 1. .env.production bearbeiten
 nano .env.production   # POCKETBASE_URL anpassen
 
-# 2. Nur App-Container neu starten (kein Image-Rebuild nötig)
-docker compose -f docker-compose.prod.yml --env-file .env.production restart app
+# 2. App-Container mit neuer Umgebung neu erstellen (kein Image-Rebuild nötig)
+docker compose -f docker-compose.prod.yml --env-file .env.production up -d app
 ```
 
 ### Update auf neue Version
@@ -240,8 +252,8 @@ docker ps --format "table {{.Names}}\t{{.Image}}"
 # 1. Prüfen ob Image existiert
 docker pull ghcr.io/germanlion67/lager_app_web:1.0.0
 
-# 2. Wenn nicht gefunden: docker-build-push_manuell.yml wurde nicht ausgeführt
-#    → GitHub Actions → "Build and Push Docker Images" → Run workflow
+# 2. Release-Workflow und beide Docker-Build-Jobs auf Erfolg prüfen.
+#    Beim separaten Docker-Workflow prüfen, ob der passende Tag-Ref gewählt war.
 
 # 3. Wenn Authentifizierungsfehler: Image ist privat
 #    → GitHub → Packages → lager_app_web → Visibility → Public
@@ -288,10 +300,10 @@ Auf `harding/v1.0.0` läuft CI nicht automatisch — erst nach dem Merge in `mai
 ### Release erstellen
   [ ] release.yml ausgelöst (Version: 1.0.0)
       → Git-Tag v1.0.0 erstellt
+      → Web- und PocketBase-Images gebaut und gepusht
       → GitHub Release mit APK/Windows/Linux vorhanden
 
-### Docker-Images bauen
-  [ ] docker-build-push_manuell.yml auf main ausgelöst
+### Docker-Images prüfen
       → lager_app_web:1.0.0 in GHCR vorhanden
       → lager_app_pocketbase:1.0.0 in GHCR vorhanden
   [ ] docker pull ghcr.io/germanlion67/lager_app_web:1.0.0 ✅
@@ -307,24 +319,7 @@ Auf `harding/v1.0.0` läuft CI nicht automatisch — erst nach dem Merge in `mai
 
 ## 🛠️ Offene Punkte (TODOs)
 
-### TODO-1: docker-build-push_manuell.yml automatisch nach release.yml auslösen
-
-Problem: Docker-Images müssen nach jedem Release manuell gebaut werden.
-Wird vergessen → Portainer findet Image nicht.
-
-Lösung: `release.yml` um `build-web-docker` Job erweitern:
-
-```yaml
-# In release.yml ergänzen:
-build-web-docker:
-  needs: [create-tag, test]
-  uses: ./.github/workflows/docker-build-push_manuell.yml
-  # ODER: Job direkt inline ergänzen (siehe docker-build-push_manuell.yml)
-  permissions:
-    packages: write
-```
-
-### TODO-2: Backup-Service auf vorgebautes Image umstellen
+### Backup-Service auf vorgebautes Image umstellen
 
 Problem: `docker-compose.prod.yml` baut den Backup-Service lokal:
 
@@ -346,7 +341,7 @@ build-and-push-backup:
   # image: ghcr.io/germanlion67/lager_app_backup:<tag>
 ```
 
-### TODO-3: ci.yml auf Feature-Branches erweitern (optional)
+### ci.yml auf Feature-Branches erweitern (optional)
 
 Problem: CI läuft nicht auf `harding/*`-Branches — Fehler werden erst nach
 dem Merge in `main` sichtbar.
@@ -360,10 +355,11 @@ on:
     branches: [main]
 ```
 
-### TODO-4: `v`-Präfix im Git-Tag mit Docker-Tag harmonisieren
+### `v`-Präfix im Git-Tag mit Docker-Tag harmonisieren
 
-Problem: Git-Tag ist `v1.0.0`, Docker-Tag ist `1.0.0` (ohne `v`).
-Release Notes schreiben `v1.0.0+78` — keines davon existiert als Docker-Tag.
+Unterschied: Der Git-Tag lautet beispielsweise `v1.0.0`, der Docker-Tag
+`1.0.0` (ohne `v` und Buildnummer). Die Release Notes verweisen derzeit auf
+den Docker-Tag ohne Präfix.
 
 Lösung A: `metadata-action` mit v-Präfix konfigurieren:
 ```yaml

@@ -7,7 +7,7 @@ Diese Dokumentation beschreibt die automatisierten Abläufe im Repository `lager
 | Workflow | Trigger (Wann?) | Hauptaufgabe |
 | :--- | :--- | :--- |
 | **`docker-build-push_manuell.yml`** | Manuell (`workflow_dispatch`) | Baut Docker-Images (Web & PocketBase) für den ausgewählten Git-Ref und pusht sie in die GHCR. |
-| **`release.yml`** | Manuell (`workflow_dispatch`) | Erstellt Git-Tags, baut APKs, Windows- & Linux-Binaries und erstellt ein GitHub Release. |
+| **`release.yml`** | Manuell (`workflow_dispatch`) | Erstellt Git-Tags, baut APKs, Windows- & Linux-Binaries sowie Docker-Images und erstellt ein GitHub Release. |
 | **`flutter-maintenance.yml`** | Wöchentlich (Mo, 04:00) oder manuell | Führt `analyze` und `test` aus, prüft auf veraltete Pakete (`pub outdated`). |
 
 ---
